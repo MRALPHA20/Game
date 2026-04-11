@@ -90,6 +90,7 @@ export default class ArenaScene {
       eyeColor: skin.eyeColor,
       color: skin.color,
       bodyScale: skin.bodyScale,
+      features: skin.features || null,
       specials: save.activeSkills.length > 0 ? save.activeSkills : skin.specials,
     });
 
@@ -522,6 +523,7 @@ export default class ArenaScene {
       fighter.color,
       fighter.weaponGlow,
       fighter.bodyScale,
+      fighter.features || {},
     );
   }
 

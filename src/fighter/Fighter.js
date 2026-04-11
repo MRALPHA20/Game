@@ -17,6 +17,9 @@ const STATES = {
   SPECIAL: 'special',
   DEAD: 'dead',
   PARRY_STUN: 'parryStun',
+  GRAB: 'grab',
+  THROW: 'throw',
+  CHARGE: 'charge',
 };
 
 export default class Fighter {
@@ -68,6 +71,7 @@ export default class Fighter {
     this.eyeColor = config.eyeColor || '#ff4400';
     this.weaponGlow = config.weaponGlow || null;
     this.bodyScale = config.bodyScale || 1;
+    this.features = config.features || null; // Visual features (helmet, cape, aura, etc.)
 
     // Effects
     this.hitEffects = [];    // [{x, y, size, color, timer, maxTime}]
@@ -81,6 +85,23 @@ export default class Fighter {
     // Parry system
     this.parryWindow = 0;       // ms remaining in parry window
     this.parryFlash = 0;        // ms remaining for white flash visual
+
+    // Counter-attack after parry
+    this.counterWindow = 0;     // ms remaining to perform a counter-attack
+    this.isCounterAttack = false; // flag for visual effects on current hit
+
+    // Grab/Throw system
+    this.grabStartup = 0;       // ms remaining in grab startup
+    this.grabActive = 0;        // ms remaining in grab active window
+    this.grabTechWindow = 0;    // ms remaining for opponent to tech the grab
+    this.isBeingGrabbed = false; // true when caught in a grab
+    this.grabbedBy = null;       // reference to the fighter grabbing us
+
+    // Charged attack system
+    this.isCharging = false;
+    this.chargeTime = 0;        // ms spent charging
+    this.chargeLevel = 0;       // 0 = not charging, 1-3 = charge level
+    this.chargeGlow = 0;        // visual glow intensity
 
     // Aerial / Jump system
     this.airborne = false;
@@ -115,6 +136,10 @@ export default class Fighter {
 
   isAttacking() {
     return this.state === STATES.ATTACK || this.state === STATES.SPECIAL;
+  }
+
+  isGrabbing() {
+    return this.state === STATES.GRAB || this.state === STATES.THROW;
   }
 
   // ── ACTIONS ──
@@ -219,6 +244,7 @@ export default class Fighter {
   parry() {
     // Called when a successful parry is detected in takeDamage
     this.parryFlash = 200;  // white flash duration
+    this.counterWindow = 500; // 500ms window for counter-attack
     this._soundCallback?.('parry');
     // Bright white flash effect
     this.hitEffects.push({
@@ -229,6 +255,173 @@ export default class Fighter {
       timer: 0,
       maxTime: 250,
     });
+  }
+
+  // ── GRAB / THROW ──
+
+  grab(enemy) {
+    if (!this.canAct()) return;
+    // Can't grab an enemy that's blocking, in hitstun, or already being grabbed
+    if (enemy.isBlocking || enemy.isInHitstun() || enemy.isBeingGrabbed) return;
+    // Must be close enough
+    const dist = Math.abs(this.x - enemy.x);
+    if (dist > 40) {
+      // Whiff — too far
+      this.setState(STATES.GRAB);
+      this.skeleton.play(Moves.GRAB_WHIFF, () => {
+        this.setState(STATES.IDLE);
+      });
+      return;
+    }
+    // Start grab with 150ms startup
+    this.setState(STATES.GRAB);
+    this.grabStartup = 150;
+    this._grabTarget = enemy;
+    this.skeleton.play(Moves.GRAB_REACH);
+  }
+
+  _executeGrab() {
+    const enemy = this._grabTarget;
+    if (!enemy || enemy.isInHitstun() || enemy.state === STATES.DEAD) {
+      // Target escaped during startup
+      this.skeleton.play(Moves.GRAB_WHIFF, () => {
+        this.setState(STATES.IDLE);
+      });
+      return;
+    }
+    // Check if enemy is attacking — grab loses to attacks
+    if (enemy.isAttacking()) {
+      this.setState(STATES.IDLE);
+      this._grabTarget = null;
+      return;
+    }
+    // Grab connects — give opponent tech window
+    this.grabActive = 100;
+    enemy.isBeingGrabbed = true;
+    enemy.grabbedBy = this;
+    enemy.grabTechWindow = 200;
+  }
+
+  _doThrow(enemy) {
+    this.setState(STATES.THROW);
+    enemy.isBeingGrabbed = false;
+    enemy.grabbedBy = null;
+    enemy.grabTechWindow = 0;
+    this.skeleton.play(Moves.GRAB_THROW, () => {
+      this.setState(STATES.IDLE);
+      this._grabTarget = null;
+    });
+    // Deal throw damage: 15 damage + high knockback (20)
+    const throwDmg = 15 + this.attack * 0.3;
+    enemy.takeDamage(throwDmg, 20, 400, false, this);
+    this._soundCallback?.('heavySlash');
+  }
+
+  techGrab() {
+    // Break out of grab
+    if (!this.isBeingGrabbed || !this.grabbedBy) return;
+    const grabber = this.grabbedBy;
+    // Both play tech animation and push apart
+    this.isBeingGrabbed = false;
+    this.grabbedBy = null;
+    this.grabTechWindow = 0;
+    grabber._grabTarget = null;
+    grabber.grabActive = 0;
+    grabber.grabStartup = 0;
+    // Push apart
+    this.velX = -this.facing * 8;
+    grabber.velX = -grabber.facing * 8;
+    this.setState(STATES.IDLE);
+    grabber.setState(STATES.IDLE);
+    this.skeleton.play(Moves.GRAB_TECH, () => {
+      this.setState(STATES.IDLE);
+    });
+    grabber.skeleton.play(Moves.GRAB_TECH, () => {
+      grabber.setState(STATES.IDLE);
+    });
+    this._soundCallback?.('parry');
+    // Tech effect
+    this.hitEffects.push({
+      x: this.x + this.facing * 15,
+      y: -40,
+      size: 25,
+      color: '#66ffaa',
+      timer: 0,
+      maxTime: 250,
+    });
+  }
+
+  // ── CHARGED ATTACKS ──
+
+  chargeAttack() {
+    if (!this.canAct()) return;
+    this.setState(STATES.CHARGE);
+    this.isCharging = true;
+    this.chargeTime = 0;
+    this.chargeLevel = 0;
+    this.skeleton.play(Moves.CHARGE_HOLD);
+  }
+
+  releaseCharge() {
+    if (!this.isCharging) return;
+    // Determine charge level
+    let level;
+    if (this.chargeTime >= 1000) {
+      level = 3;
+    } else if (this.chargeTime >= 500) {
+      level = 2;
+    } else {
+      level = 1;
+    }
+    this.chargeLevel = level;
+    this.isCharging = false;
+    this.chargeTime = 0;
+
+    // Pick the release animation and calculate damage
+    let move;
+    if (level === 3) {
+      move = Moves.CHARGE_RELEASE_3;
+    } else if (level === 2) {
+      move = Moves.CHARGE_RELEASE_2;
+    } else {
+      move = Moves.CHARGE_RELEASE_1;
+    }
+
+    this.setState(STATES.ATTACK);
+    this.hitThisSwing = false;
+    this.canCancel = false;
+
+    const baseDmg = this.moveSet.heavy?.frames?.[1]?.damage || 18;
+    const dmgMult = level === 3 ? 2.0 : level === 2 ? 1.5 : 1.0;
+    const kbMult = level === 3 ? 2.5 : level === 2 ? 1.5 : 1.0;
+
+    this.skeleton.play(move,
+      () => {
+        this.setState(STATES.IDLE);
+        this.activeHit = null;
+        this.chargeLevel = 0;
+        this.chargeGlow = 0;
+      },
+      (hitbox, damage, kb, hitstun) => {
+        if (!this.hitThisSwing) {
+          const isCrit = Math.random() < this.critChance;
+          const finalDmg = (damage + this.attack * 0.3) * dmgMult * (isCrit ? 1.5 : 1);
+          const finalKb = kb * kbMult;
+          this.activeHit = {
+            hitbox,
+            damage: finalDmg,
+            kb: finalKb,
+            hitstun,
+            isCrit,
+            armorBreak: level === 3,   // Level 3 ignores block
+            chargeLevel: level,
+          };
+          this.canCancel = true;
+        }
+      }
+    );
+
+    this._soundCallback?.(level >= 2 ? 'special' : 'heavySlash');
   }
 
   // ── JUMP / AERIAL ──
@@ -262,6 +455,15 @@ export default class Fighter {
     this.hitThisSwing = false;
     this.canCancel = false;
 
+    // Check if this is a counter-attack (attacking during counter window after parry)
+    const isCounter = this.counterWindow > 0;
+    if (isCounter) {
+      this.isCounterAttack = true;
+      this.counterWindow = 0; // consume the window
+    } else {
+      this.isCounterAttack = false;
+    }
+
     // Track combo
     if (this.comboTimer > 0 && this.lastAttack !== move.name) {
       this.comboCount++;
@@ -273,19 +475,25 @@ export default class Fighter {
 
     // Combo damage bonus
     const comboMult = 1 + (this.comboCount - 1) * 0.1;
+    // Counter damage multiplier
+    const counterMult = isCounter ? 2.0 : 1.0;
+    const counterKbMult = isCounter ? 1.5 : 1.0;
 
     this.skeleton.play(move,
       () => {
         // Animation complete
         this.setState(STATES.IDLE);
         this.activeHit = null;
+        this.isCounterAttack = false;
       },
       (hitbox, damage, kb, hitstun) => {
         if (!this.hitThisSwing) {
           const isCrit = Math.random() < this.critChance;
-          const finalDamage = (damage + this.attack * 0.3) * comboMult * (isCrit ? 1.5 : 1);
+          const finalDamage = (damage + this.attack * 0.3) * comboMult * counterMult * (isCrit ? 1.5 : 1);
+          const finalKb = kb * counterKbMult;
           this.activeHit = {
-            hitbox, damage: finalDamage, kb, hitstun, isCrit,
+            hitbox, damage: finalDamage, kb: finalKb, hitstun, isCrit,
+            isCounter: isCounter,
           };
           // Allow cancel after hit connects (combo window)
           this.canCancel = true;
@@ -295,14 +503,29 @@ export default class Fighter {
 
     // Play sound
     if (move.sound) {
-      this._soundCallback?.(move.sound);
+      this._soundCallback?.(isCounter ? 'special' : move.sound);
     }
   }
 
   // ── TAKE DAMAGE ──
 
-  takeDamage(damage, knockback, hitstun, isCrit = false, attacker = null) {
+  takeDamage(damage, knockback, hitstun, isCrit = false, attacker = null, armorBreak = false) {
     if (this.invulnFrames > 0) return 0;
+
+    // ── ARMOR BREAK (level 3 charge) — skip block entirely ──
+    if (armorBreak && this.isBlocking) {
+      this.isBlocking = false;
+      this.blockstun = 0;
+      // Flash to indicate block was broken
+      this.hitEffects.push({
+        x: this.x + this.facing * 20,
+        y: -40,
+        size: 30,
+        color: '#ff00ff',
+        timer: 0,
+        maxTime: 300,
+      });
+    }
 
     // ── PARRY CHECK ──
     // If blocking and within parry window, trigger parry
@@ -448,8 +671,49 @@ export default class Fighter {
     if (this.parryWindow > 0) this.parryWindow -= dt;
     if (this.parryFlash > 0) this.parryFlash -= dt;
 
+    // Counter window timer
+    if (this.counterWindow > 0) this.counterWindow -= dt;
+
+    // ── GRAB SYSTEM TIMERS ──
+    if (this.grabStartup > 0) {
+      this.grabStartup -= dt;
+      if (this.grabStartup <= 0) {
+        this._executeGrab();
+      }
+    }
+    if (this.grabActive > 0) {
+      this.grabActive -= dt;
+      if (this.grabActive <= 0 && this._grabTarget) {
+        // Active window expired — execute throw
+        if (this._grabTarget.isBeingGrabbed) {
+          this._doThrow(this._grabTarget);
+        }
+      }
+    }
+    if (this.grabTechWindow > 0) {
+      this.grabTechWindow -= dt;
+    }
+
+    // ── CHARGE SYSTEM ──
+    if (this.isCharging) {
+      this.chargeTime += dt;
+      // Update charge level for visuals
+      if (this.chargeTime >= 1000) {
+        this.chargeLevel = 3;
+      } else if (this.chargeTime >= 500) {
+        this.chargeLevel = 2;
+      } else {
+        this.chargeLevel = 1;
+      }
+      this.chargeGlow = Math.min(1, this.chargeTime / 1000);
+      // Re-play hold animation if it finishes (loop it)
+      if (!this.skeleton.isPlaying()) {
+        this.skeleton.play(Moves.CHARGE_HOLD);
+      }
+    }
+
     // Energy regen
-    if (this.state !== STATES.ATTACK && this.state !== STATES.SPECIAL) {
+    if (this.state !== STATES.ATTACK && this.state !== STATES.SPECIAL && this.state !== STATES.CHARGE) {
       this.energy = Math.min(this.maxEnergy, this.energy + this.energyRegen * dtSec);
     }
 
@@ -522,6 +786,18 @@ export default class Fighter {
     this.isDodging = false;
     this.parryWindow = 0;
     this.parryFlash = 0;
+    this.counterWindow = 0;
+    this.isCounterAttack = false;
+    this.grabStartup = 0;
+    this.grabActive = 0;
+    this.grabTechWindow = 0;
+    this.isBeingGrabbed = false;
+    this.grabbedBy = null;
+    this._grabTarget = null;
+    this.isCharging = false;
+    this.chargeTime = 0;
+    this.chargeLevel = 0;
+    this.chargeGlow = 0;
     this.airborne = false;
     this.jumpVelY = 0;
     this.airY = 0;

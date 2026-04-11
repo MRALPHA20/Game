@@ -77,6 +77,7 @@ export default class TrainingScene {
       weaponGlow: useEquipWeapon ? weapon.glow : skin.weaponGlow,
       eyeColor: skin.eyeColor, color: skin.color,
       bodyScale: skin.bodyScale,
+      features: skin.features || null,
       specials: save.activeSkills.length > 0 ? save.activeSkills : skin.specials,
     });
 

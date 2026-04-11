@@ -40,6 +40,10 @@ export default class FightScene {
     this.screenShake = { x: 0, y: 0, intensity: 0 };
     this.screenFlash = { color: '#fff', alpha: 0 };
 
+    // Charge hold tracking
+    this.heavyHeld = false;
+    this.heavyHeldTime = 0;
+
     // Visual effect trails
     this.playerTrail = [];
     this.enemyTrail = [];
@@ -99,6 +103,7 @@ export default class FightScene {
       eyeColor: skin.eyeColor,
       color: skin.color,
       bodyScale: skin.bodyScale,
+      features: skin.features || null,
       specials: save.activeSkills.length > 0 ? save.activeSkills : skin.specials,
     });
 
@@ -284,12 +289,58 @@ export default class FightScene {
       }
     }
 
+    // ── GRAB (KeyG or touch grab button) ──
+    if (!p.airborne) {
+      if (input.isKeyJustPressed('KeyG') || input.isButtonJustPressed('grab')) {
+        // If we're being grabbed, attempt a tech
+        if (p.isBeingGrabbed && p.grabTechWindow > 0) {
+          p.techGrab();
+        } else {
+          p.grab(this.enemy);
+        }
+      }
+    }
+
+    // ── CHARGED ATTACK (hold KeyK / heavy button) ──
+    if (!p.airborne) {
+      const heavyDown = input.isKeyDown('KeyK') || input.isButtonPressed('heavy');
+
+      if (heavyDown && !this.heavyHeld) {
+        // Key just pressed — start tracking hold
+        this.heavyHeld = true;
+        this.heavyHeldTime = 0;
+      }
+
+      if (heavyDown && this.heavyHeld) {
+        this.heavyHeldTime += dt;
+        // After 250ms of holding, start charge (if not already)
+        if (this.heavyHeldTime >= 250 && !p.isCharging && p.canAct()) {
+          p.chargeAttack();
+        }
+      }
+
+      if (!heavyDown && this.heavyHeld) {
+        // Key released
+        if (p.isCharging) {
+          p.releaseCharge();
+        } else if (this.heavyHeldTime < 250) {
+          // Short tap — normal heavy attack
+          if (input.isKeyJustPressed('KeyK') || input.isButtonJustPressed('heavy')) {
+            // Already handled by normal attack below, but catch release-on-same-frame
+          }
+        }
+        this.heavyHeld = false;
+        this.heavyHeldTime = 0;
+      }
+    }
+
     // Attacks (ground only)
     if (!p.airborne) {
       if (input.isKeyJustPressed('KeyJ') || input.isButtonJustPressed('light')) {
         p.attackLight();
       }
-      if (input.isKeyJustPressed('KeyK') || input.isButtonJustPressed('heavy')) {
+      // Only do normal heavy on short press (not when charging)
+      if ((input.isKeyJustPressed('KeyK') || input.isButtonJustPressed('heavy')) && !p.isCharging && this.heavyHeldTime < 250) {
         p.attackHeavy();
       }
       if (input.isKeyJustPressed('KeyL') || input.isButtonJustPressed('kick')) {
@@ -331,7 +382,7 @@ export default class FightScene {
       const ey = 0;
 
       if (Math.abs(px - ex) < hb.w && Math.abs(py - ey) < hb.h + 20) {
-        const dmg = this.enemy.takeDamage(hit.damage, hit.kb, hit.hitstun, hit.isCrit, this.player);
+        const dmg = this.enemy.takeDamage(hit.damage, hit.kb, hit.hitstun, hit.isCrit, this.player, hit.armorBreak || false);
         this.player.hitThisSwing = true;
         this.player.activeHit = null;
         this.totalDamageDealt += dmg;
@@ -340,17 +391,44 @@ export default class FightScene {
         this.comboDisplayTimer = 1500;
         if (this.currentCombo > this.maxCombo) this.maxCombo = this.currentCombo;
 
-        // Effects
-        this.hitFreeze = hit.kb >= 10 ? 80 : 40;
-        this.screenShake.intensity = Math.min(8, hit.kb * 0.5);
-        if (hit.isCrit) {
-          this.screenFlash = { color: '#ffff00', alpha: 0.3 };
-        }
-        // Impact wave on heavy hits
-        if (hit.kb >= 8) {
+        // ── Counter-attack effects ──
+        if (hit.isCounter || this.player.isCounterAttack) {
+          this.hitFreeze = 100;
+          this.screenFlash = { color: '#ffdd00', alpha: 0.4 };
+          this.screenShake.intensity = Math.min(10, hit.kb * 0.7);
+          this.enemy.hitEffects.push({
+            x: this.enemy.facing * 25,
+            y: -35,
+            size: 35,
+            color: '#ffdd00',
+            timer: 0,
+            maxTime: 400,
+          });
           const impX = this.game.renderer.W / 2 + this.enemy.x * this.game.renderer.scale;
           const impY = this.game.renderer.groundY - 30 * this.game.renderer.scale;
-          this.impactWaves.push({ x: impX, y: impY, radius: 40 + hit.kb * 3, progress: 0, color: hit.isCrit ? '#ffff44' : '#ffffff' });
+          this.impactWaves.push({ x: impX, y: impY, radius: 60, progress: 0, color: '#ffdd00' });
+        }
+        // ── Charged attack effects ──
+        else if (hit.chargeLevel && hit.chargeLevel >= 2) {
+          const shakeAmt = hit.chargeLevel === 3 ? 12 : 6;
+          this.screenShake.intensity = shakeAmt;
+          this.hitFreeze = hit.chargeLevel === 3 ? 120 : 80;
+          this.screenFlash = { color: hit.chargeLevel === 3 ? '#ff8800' : '#ffcc44', alpha: hit.chargeLevel === 3 ? 0.4 : 0.25 };
+          const impX = this.game.renderer.W / 2 + this.enemy.x * this.game.renderer.scale;
+          const impY = this.game.renderer.groundY - 30 * this.game.renderer.scale;
+          this.impactWaves.push({ x: impX, y: impY, radius: 50 + hit.chargeLevel * 15, progress: 0, color: '#ffaa22' });
+        } else {
+          // Normal effects
+          this.hitFreeze = hit.kb >= 10 ? 80 : 40;
+          this.screenShake.intensity = Math.min(8, hit.kb * 0.5);
+          if (hit.isCrit) {
+            this.screenFlash = { color: '#ffff00', alpha: 0.3 };
+          }
+          if (hit.kb >= 8) {
+            const impX = this.game.renderer.W / 2 + this.enemy.x * this.game.renderer.scale;
+            const impY = this.game.renderer.groundY - 30 * this.game.renderer.scale;
+            this.impactWaves.push({ x: impX, y: impY, radius: 40 + hit.kb * 3, progress: 0, color: hit.isCrit ? '#ffff44' : '#ffffff' });
+          }
         }
       }
     }
@@ -365,13 +443,29 @@ export default class FightScene {
       const py = 0;
 
       if (Math.abs(ex - px) < hb.w && Math.abs(ey - py) < hb.h + 20) {
-        this.player.takeDamage(hit.damage, hit.kb, hit.hitstun, hit.isCrit, this.enemy);
+        this.player.takeDamage(hit.damage, hit.kb, hit.hitstun, hit.isCrit, this.enemy, hit.armorBreak || false);
         this.enemy.hitThisSwing = true;
         this.enemy.activeHit = null;
-        this.currentCombo = 0; // Reset player combo
+        this.currentCombo = 0;
         this.screenShake.intensity = Math.min(5, hit.kb * 0.3);
         this.screenFlash = { color: '#ff0000', alpha: 0.15 };
         this.damageFlashIntensity = Math.min(0.5, hit.damage * 0.02);
+      }
+    }
+
+    // ── GRAB HIT DETECTION (proximity-based, not hitbox) ──
+    if (this.player.isGrabbing() && this.player.state === STATES.GRAB && this.player.grabStartup <= 0 && this.player._grabTarget === this.enemy) {
+      if (this.enemy.isAttacking() && this.enemy.activeHit) {
+        this.player.setState(STATES.IDLE);
+        this.player._grabTarget = null;
+        this.player.grabActive = 0;
+      }
+    }
+    if (this.enemy.isGrabbing() && this.enemy.state === STATES.GRAB && this.enemy.grabStartup <= 0 && this.enemy._grabTarget === this.player) {
+      if (this.player.isAttacking() && this.player.activeHit) {
+        this.enemy.setState(STATES.IDLE);
+        this.enemy._grabTarget = null;
+        this.enemy.grabActive = 0;
       }
     }
   }
@@ -620,6 +714,44 @@ export default class FightScene {
       ctx.restore();
     }
 
+    // ── Charge glow — draw glowing overlay when charging ──
+    if (fighter.isCharging && fighter.chargeGlow > 0) {
+      const ctx = r.ctx;
+      ctx.save();
+      const glowColors = ['#ffcc44', '#ff8800', '#ff4400'];
+      const glowColor = glowColors[Math.min(fighter.chargeLevel - 1, 2)] || '#ffcc44';
+      const pulseAlpha = 0.15 + fighter.chargeGlow * 0.35 + Math.sin(this.timer * 0.012) * 0.1;
+      ctx.globalAlpha = Math.min(0.6, pulseAlpha);
+      r.drawSkeleton(
+        fighter.skeleton,
+        rx, ry,
+        fighter.facing,
+        glowColor,
+        glowColor,
+        fighter.bodyScale * (1 + fighter.chargeGlow * 0.03),
+        fighter.features || {},
+      );
+      ctx.restore();
+    }
+
+    // ── Counter window glow — brief gold aura after parry ──
+    if (fighter.counterWindow > 0) {
+      const ctx = r.ctx;
+      ctx.save();
+      const cAlpha = (fighter.counterWindow / 500) * 0.3;
+      ctx.globalAlpha = cAlpha;
+      r.drawSkeleton(
+        fighter.skeleton,
+        rx, ry,
+        fighter.facing,
+        '#ffdd00',
+        '#ffdd00',
+        fighter.bodyScale,
+        fighter.features || {},
+      );
+      ctx.restore();
+    }
+
     r.drawSkeleton(
       fighter.skeleton,
       rx, ry,
@@ -627,6 +759,7 @@ export default class FightScene {
       fighter.color,
       fighter.weaponGlow,
       fighter.bodyScale,
+      fighter.features || {},
     );
 
     // Draw airborne shadow on ground when in the air

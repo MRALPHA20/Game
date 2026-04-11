@@ -321,10 +321,11 @@ export default class Renderer {
 
   // ── Shadow Fighter Drawing ──
 
-  drawSkeleton(skeleton, x, y, facing, color = '#000', weaponGlow = null, scale = 1) {
+  drawSkeleton(skeleton, x, y, facing, color = '#000', weaponGlow = null, scale = 1, features = {}) {
     const ctx = this.ctx;
     const s = this.scale * scale;
     const dir = facing; // 1 = right, -1 = left
+    const time = Date.now();
 
     ctx.save();
     ctx.translate(x, y);
@@ -332,32 +333,70 @@ export default class Renderer {
 
     const joints = skeleton.getWorldPositions(s);
 
-    // Draw shadow body
-    this._drawShadowBody(ctx, joints, s, color);
+    // Draw aura behind everything
+    if (features.auraColor) {
+      this._drawAura(ctx, joints.neck.x, joints.neck.y, 50 * s, features.auraColor, features.auraIntensity || 0.3, time);
+    }
+
+    // Draw extras behind body (cape, wings)
+    if (features.extras && features.extras.length > 0) {
+      this._drawExtras(ctx, joints, s, features, time, 'behind');
+    }
+
+    // Draw shadow body (respects bodyType)
+    this._drawShadowBody(ctx, joints, s, color, features.bodyType || 'normal');
+
+    // Draw body features (armor plates, robes)
+    if (features.bodyType && features.bodyType !== 'normal') {
+      this._drawBodyFeatures(ctx, joints, s, features);
+    }
+
+    // Draw extras in front (tail, shield, scarf, shoulder_pads)
+    if (features.extras && features.extras.length > 0) {
+      this._drawExtras(ctx, joints, s, features, time, 'front');
+    }
+
+    // Draw markings on body
+    if (features.markings) {
+      this._drawMarkings(ctx, joints, s, features.markings);
+    }
 
     // Draw weapon
     if (skeleton.weapon) {
-      this._drawWeapon(ctx, joints, skeleton.weapon, s, weaponGlow);
+      const weaponShape = features.weaponShape || 'sword';
+      this._drawWeaponShape(ctx, joints, skeleton.weapon, s, weaponGlow, weaponShape);
+    }
+
+    // Draw head features (helmet, crown, horns, etc.)
+    if (features.headType && features.headType !== 'normal') {
+      this._drawHeadFeatures(ctx, joints, s, features);
     }
 
     // Draw eyes
-    this._drawEyes(ctx, joints, s, weaponGlow || '#ff4400');
+    this._drawEyes(ctx, joints, s, weaponGlow || '#ff4400', features);
 
     ctx.restore();
   }
 
-  _drawShadowBody(ctx, j, s, color) {
-    // Body fill color (silhouette)
+  _drawShadowBody(ctx, j, s, color, bodyType = 'normal') {
     ctx.fillStyle = color;
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
+    // Body type multipliers
+    let shoulderMult = 1.0;
+    let limbMult = 1.0;
+    if (bodyType === 'bulky') { shoulderMult = 1.5; limbMult = 1.5; }
+    else if (bodyType === 'slim') { shoulderMult = 0.7; limbMult = 0.7; }
+    else if (bodyType === 'armored') { shoulderMult = 1.3; limbMult = 1.2; }
+    else if (bodyType === 'robed') { shoulderMult = 1.1; limbMult = 0.9; }
+
     // Torso (filled shape)
     ctx.beginPath();
-    ctx.moveTo(j.shoulderL.x - 4 * s, j.shoulderL.y);
-    ctx.lineTo(j.shoulderR.x + 4 * s, j.shoulderR.y);
+    ctx.moveTo(j.shoulderL.x - 4 * s * shoulderMult, j.shoulderL.y);
+    ctx.lineTo(j.shoulderR.x + 4 * s * shoulderMult, j.shoulderR.y);
     ctx.lineTo(j.hipR.x + 3 * s, j.hipR.y);
     ctx.lineTo(j.hipL.x - 3 * s, j.hipL.y);
     ctx.closePath();
@@ -370,25 +409,25 @@ export default class Renderer {
     ctx.fill();
 
     // Neck
-    ctx.lineWidth = 5 * s;
+    ctx.lineWidth = 5 * s * limbMult;
     this._drawLimb(ctx, j.head.x, j.head.y + headR * 0.7, j.neck.x, j.neck.y);
 
     // Arms
-    ctx.lineWidth = 6 * s;
+    ctx.lineWidth = 6 * s * limbMult;
     this._drawLimb(ctx, j.shoulderL.x, j.shoulderL.y, j.elbowL.x, j.elbowL.y);
     this._drawLimb(ctx, j.elbowL.x, j.elbowL.y, j.handL.x, j.handL.y);
     this._drawLimb(ctx, j.shoulderR.x, j.shoulderR.y, j.elbowR.x, j.elbowR.y);
     this._drawLimb(ctx, j.elbowR.x, j.elbowR.y, j.handR.x, j.handR.y);
 
     // Legs
-    ctx.lineWidth = 7 * s;
+    ctx.lineWidth = 7 * s * limbMult;
     this._drawLimb(ctx, j.hipL.x, j.hipL.y, j.kneeL.x, j.kneeL.y);
     this._drawLimb(ctx, j.kneeL.x, j.kneeL.y, j.footL.x, j.footL.y);
     this._drawLimb(ctx, j.hipR.x, j.hipR.y, j.kneeR.x, j.kneeR.y);
     this._drawLimb(ctx, j.kneeR.x, j.kneeR.y, j.footR.x, j.footR.y);
 
     // Feet
-    ctx.lineWidth = 5 * s;
+    ctx.lineWidth = 5 * s * limbMult;
     this._drawLimb(ctx, j.footL.x, j.footL.y, j.footL.x + 6 * s, j.footL.y);
     this._drawLimb(ctx, j.footR.x, j.footR.y, j.footR.x + 6 * s, j.footR.y);
   }
@@ -400,69 +439,865 @@ export default class Renderer {
     ctx.stroke();
   }
 
-  _drawWeapon(ctx, joints, weapon, s, glowColor) {
+  // ── Head Features ──
+
+  _drawHeadFeatures(ctx, joints, s, features) {
+    ctx.save();
+    const hx = joints.head.x;
+    const hy = joints.head.y;
+    const headR = 10 * s;
+
+    switch (features.headType) {
+      case 'helmet': {
+        ctx.fillStyle = '#1a1a2e';
+        ctx.strokeStyle = features.markings || '#555';
+        ctx.lineWidth = 1.5 * s;
+        // Rounded helmet shape
+        ctx.beginPath();
+        ctx.moveTo(hx - headR * 1.15, hy + headR * 0.3);
+        ctx.quadraticCurveTo(hx - headR * 1.2, hy - headR * 0.6, hx, hy - headR * 1.25);
+        ctx.quadraticCurveTo(hx + headR * 1.2, hy - headR * 0.6, hx + headR * 1.15, hy + headR * 0.3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Visor slit
+        ctx.strokeStyle = features.markings || '#888';
+        ctx.lineWidth = 2 * s;
+        ctx.beginPath();
+        ctx.moveTo(hx - headR * 0.7, hy - headR * 0.1);
+        ctx.lineTo(hx + headR * 0.7, hy - headR * 0.1);
+        ctx.stroke();
+        break;
+      }
+      case 'crown': {
+        ctx.fillStyle = '#8B7500';
+        ctx.strokeStyle = '#FFD700';
+        ctx.lineWidth = 1.5 * s;
+        const points = 5;
+        const crownBase = hy - headR * 0.7;
+        const crownTop = hy - headR * 1.6;
+        ctx.beginPath();
+        ctx.moveTo(hx - headR * 0.8, crownBase);
+        for (let i = 0; i < points; i++) {
+          const px = hx - headR * 0.7 + (headR * 1.4 / (points - 1)) * i;
+          ctx.lineTo(px, i % 2 === 0 ? crownTop : crownBase + (crownTop - crownBase) * 0.4);
+        }
+        ctx.lineTo(hx + headR * 0.8, crownBase);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        break;
+      }
+      case 'horns': {
+        ctx.strokeStyle = features.markings || '#aa4444';
+        ctx.lineWidth = 3 * s;
+        ctx.lineCap = 'round';
+        ctx.shadowColor = features.markings || '#aa4444';
+        ctx.shadowBlur = 4 * s;
+        // Left horn
+        ctx.beginPath();
+        ctx.moveTo(hx - headR * 0.7, hy - headR * 0.5);
+        ctx.quadraticCurveTo(hx - headR * 1.8, hy - headR * 1.2, hx - headR * 1.4, hy - headR * 2.0);
+        ctx.stroke();
+        // Right horn
+        ctx.beginPath();
+        ctx.moveTo(hx + headR * 0.7, hy - headR * 0.5);
+        ctx.quadraticCurveTo(hx + headR * 1.8, hy - headR * 1.2, hx + headR * 1.4, hy - headR * 2.0);
+        ctx.stroke();
+        break;
+      }
+      case 'hood': {
+        ctx.fillStyle = '#0a0a12';
+        ctx.strokeStyle = features.markings || '#333';
+        ctx.lineWidth = 1 * s;
+        ctx.beginPath();
+        ctx.moveTo(hx - headR * 1.3, hy + headR * 0.5);
+        ctx.quadraticCurveTo(hx - headR * 1.1, hy - headR * 0.8, hx, hy - headR * 1.6);
+        ctx.quadraticCurveTo(hx + headR * 1.1, hy - headR * 0.8, hx + headR * 1.3, hy + headR * 0.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        break;
+      }
+      case 'mask': {
+        ctx.fillStyle = '#1a1a2e';
+        ctx.strokeStyle = features.markings || '#666';
+        ctx.lineWidth = 1.5 * s;
+        // Angular mask covering lower face
+        ctx.beginPath();
+        ctx.moveTo(hx - headR * 0.9, hy);
+        ctx.lineTo(hx - headR * 0.7, hy + headR * 0.8);
+        ctx.lineTo(hx, hy + headR * 0.6);
+        ctx.lineTo(hx + headR * 0.7, hy + headR * 0.8);
+        ctx.lineTo(hx + headR * 0.9, hy);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        break;
+      }
+      case 'spiky': {
+        ctx.strokeStyle = features.markings || '#aaa';
+        ctx.lineWidth = 2.5 * s;
+        ctx.lineCap = 'round';
+        ctx.shadowColor = features.markings || '#aaa';
+        ctx.shadowBlur = 3 * s;
+        const spikes = 7;
+        for (let i = 0; i < spikes; i++) {
+          const ang = -Math.PI * 0.15 + (Math.PI * 0.3 + Math.PI) * (i / (spikes - 1)) - Math.PI * 0.5;
+          const innerR = headR * 0.9;
+          const outerR = headR * 1.5;
+          ctx.beginPath();
+          ctx.moveTo(hx + Math.cos(ang) * innerR, hy + Math.sin(ang) * innerR);
+          ctx.lineTo(hx + Math.cos(ang) * outerR, hy + Math.sin(ang) * outerR);
+          ctx.stroke();
+        }
+        break;
+      }
+      case 'mohawk': {
+        ctx.fillStyle = features.markings || '#cc2222';
+        ctx.shadowColor = features.markings || '#cc2222';
+        ctx.shadowBlur = 6 * s;
+        ctx.beginPath();
+        ctx.moveTo(hx - headR * 0.15, hy - headR * 0.6);
+        ctx.lineTo(hx, hy - headR * 2.2);
+        ctx.lineTo(hx + headR * 0.15, hy - headR * 0.6);
+        // Wider base
+        ctx.quadraticCurveTo(hx + headR * 0.3, hy - headR * 1.3, hx + headR * 0.25, hy - headR * 0.5);
+        ctx.lineTo(hx - headR * 0.25, hy - headR * 0.5);
+        ctx.quadraticCurveTo(hx - headR * 0.3, hy - headR * 1.3, hx - headR * 0.15, hy - headR * 0.6);
+        ctx.closePath();
+        ctx.fill();
+        break;
+      }
+      case 'samurai': {
+        ctx.fillStyle = '#1a1a2e';
+        ctx.strokeStyle = features.markings || '#888';
+        ctx.lineWidth = 1.5 * s;
+        // Wide crescent/menpo helmet
+        ctx.beginPath();
+        ctx.moveTo(hx - headR * 1.8, hy - headR * 0.6);
+        ctx.quadraticCurveTo(hx - headR * 1.0, hy - headR * 1.8, hx, hy - headR * 1.4);
+        ctx.quadraticCurveTo(hx + headR * 1.0, hy - headR * 1.8, hx + headR * 1.8, hy - headR * 0.6);
+        ctx.quadraticCurveTo(hx + headR * 1.2, hy - headR * 0.3, hx + headR * 1.0, hy + headR * 0.2);
+        ctx.lineTo(hx - headR * 1.0, hy + headR * 0.2);
+        ctx.quadraticCurveTo(hx - headR * 1.2, hy - headR * 0.3, hx - headR * 1.8, hy - headR * 0.6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Menpo face guard
+        ctx.beginPath();
+        ctx.moveTo(hx - headR * 0.8, hy + headR * 0.1);
+        ctx.lineTo(hx - headR * 0.6, hy + headR * 0.7);
+        ctx.lineTo(hx, hy + headR * 0.5);
+        ctx.lineTo(hx + headR * 0.6, hy + headR * 0.7);
+        ctx.lineTo(hx + headR * 0.8, hy + headR * 0.1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        break;
+      }
+    }
+    ctx.restore();
+  }
+
+  // ── Body Features ──
+
+  _drawBodyFeatures(ctx, joints, s, features) {
+    ctx.save();
+    const j = joints;
+
+    switch (features.bodyType) {
+      case 'armored': {
+        // Chest plate
+        ctx.fillStyle = '#1a1a2e';
+        ctx.strokeStyle = features.markings || '#556';
+        ctx.lineWidth = 1.5 * s;
+        const chestL = j.shoulderL.x - 6 * s;
+        const chestR = j.shoulderR.x + 6 * s;
+        const chestT = j.neck.y + 2 * s;
+        const chestB = (j.hipL.y + j.hipR.y) / 2;
+        ctx.beginPath();
+        ctx.moveTo(chestL, chestT);
+        ctx.lineTo(chestR, chestT);
+        ctx.lineTo(chestR + 2 * s, chestB);
+        ctx.lineTo(chestL - 2 * s, chestB);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Center line
+        ctx.beginPath();
+        ctx.moveTo((chestL + chestR) / 2, chestT);
+        ctx.lineTo((chestL + chestR) / 2, chestB);
+        ctx.stroke();
+        // Shoulder pauldrons
+        const paulW = 10 * s;
+        const paulH = 6 * s;
+        ctx.fillStyle = '#1a1a2e';
+        // Left pauldron
+        ctx.beginPath();
+        ctx.ellipse(j.shoulderL.x - 2 * s, j.shoulderL.y - 2 * s, paulW, paulH, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // Right pauldron
+        ctx.beginPath();
+        ctx.ellipse(j.shoulderR.x + 2 * s, j.shoulderR.y - 2 * s, paulW, paulH, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        break;
+      }
+      case 'robed': {
+        ctx.fillStyle = '#0c0c18';
+        ctx.strokeStyle = features.markings || '#333';
+        ctx.lineWidth = 1 * s;
+        const robeTop = j.neck.y;
+        const robeBot = j.footL.y + 2 * s;
+        ctx.beginPath();
+        ctx.moveTo(j.shoulderL.x - 8 * s, robeTop);
+        ctx.lineTo(j.shoulderR.x + 8 * s, robeTop);
+        ctx.lineTo(j.shoulderR.x + 16 * s, robeBot);
+        ctx.lineTo(j.shoulderL.x - 16 * s, robeBot);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Belt
+        const beltY = (j.hipL.y + j.hipR.y) / 2;
+        ctx.strokeStyle = features.markings || '#555';
+        ctx.lineWidth = 2 * s;
+        ctx.beginPath();
+        ctx.moveTo(j.hipL.x - 8 * s, beltY);
+        ctx.lineTo(j.hipR.x + 8 * s, beltY);
+        ctx.stroke();
+        break;
+      }
+      // bulky and slim are handled via _drawShadowBody multipliers
+    }
+    ctx.restore();
+  }
+
+  // ── Extras (cape, wings, tail, shield, scarf, shoulder_pads) ──
+
+  _drawExtras(ctx, joints, s, features, time, pass) {
+    const extras = features.extras;
+    const j = joints;
+
+    if (pass === 'behind') {
+      // Cape
+      if (extras.includes('cape')) {
+        ctx.save();
+        ctx.fillStyle = '#0a0a1a';
+        ctx.strokeStyle = features.markings || '#333';
+        ctx.lineWidth = 1 * s;
+        const capeTop = j.neck.y;
+        const capeLen = 55 * s;
+        const wave = Math.sin(time * 0.003) * 4 * s;
+        const wave2 = Math.sin(time * 0.005 + 1) * 3 * s;
+        ctx.beginPath();
+        ctx.moveTo(j.shoulderL.x - 3 * s, capeTop);
+        ctx.lineTo(j.shoulderR.x + 3 * s, capeTop);
+        ctx.quadraticCurveTo(
+          j.shoulderR.x + 5 * s + wave2, capeTop + capeLen * 0.5,
+          j.shoulderR.x + wave, capeTop + capeLen
+        );
+        ctx.lineTo(j.shoulderL.x - 2 * s + wave * 0.7, capeTop + capeLen);
+        ctx.quadraticCurveTo(
+          j.shoulderL.x - 5 * s + wave2, capeTop + capeLen * 0.5,
+          j.shoulderL.x - 3 * s, capeTop
+        );
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Wings
+      if (extras.includes('wings')) {
+        ctx.save();
+        ctx.strokeStyle = features.markings || '#555';
+        ctx.fillStyle = 'rgba(30,30,60,0.8)';
+        ctx.lineWidth = 2 * s;
+        const wingFlap = Math.sin(time * 0.004) * 5 * s;
+        const backX = (j.shoulderL.x + j.shoulderR.x) / 2;
+        const backY = j.neck.y + 5 * s;
+        // Left wing
+        ctx.beginPath();
+        ctx.moveTo(backX, backY);
+        ctx.lineTo(backX - 30 * s, backY - 20 * s + wingFlap);
+        ctx.lineTo(backX - 35 * s, backY - 5 * s + wingFlap * 0.5);
+        ctx.lineTo(backX - 25 * s, backY + 10 * s);
+        ctx.lineTo(backX - 10 * s, backY + 15 * s);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Right wing
+        ctx.beginPath();
+        ctx.moveTo(backX, backY);
+        ctx.lineTo(backX + 30 * s, backY - 20 * s + wingFlap);
+        ctx.lineTo(backX + 35 * s, backY - 5 * s + wingFlap * 0.5);
+        ctx.lineTo(backX + 25 * s, backY + 10 * s);
+        ctx.lineTo(backX + 10 * s, backY + 15 * s);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    if (pass === 'front') {
+      // Tail
+      if (extras.includes('tail')) {
+        ctx.save();
+        ctx.strokeStyle = features.markings || '#555';
+        ctx.lineWidth = 3 * s;
+        ctx.lineCap = 'round';
+        ctx.shadowColor = features.markings || '#555';
+        ctx.shadowBlur = 4 * s;
+        const hipMidX = (j.hipL.x + j.hipR.x) / 2;
+        const hipMidY = (j.hipL.y + j.hipR.y) / 2;
+        const tailWave = Math.sin(time * 0.004) * 6 * s;
+        ctx.beginPath();
+        ctx.moveTo(hipMidX, hipMidY);
+        ctx.quadraticCurveTo(
+          hipMidX - 15 * s, hipMidY + 10 * s + tailWave,
+          hipMidX - 25 * s + tailWave * 0.5, hipMidY + 5 * s
+        );
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Shield
+      if (extras.includes('shield')) {
+        ctx.save();
+        ctx.fillStyle = '#1a1a2e';
+        ctx.strokeStyle = features.markings || '#666';
+        ctx.lineWidth = 2 * s;
+        const shX = j.handL.x;
+        const shY = j.handL.y;
+        const shW = 10 * s;
+        const shH = 14 * s;
+        ctx.beginPath();
+        ctx.moveTo(shX, shY - shH / 2);
+        ctx.lineTo(shX + shW / 2, shY - shH * 0.3);
+        ctx.lineTo(shX + shW / 2, shY + shH * 0.2);
+        ctx.lineTo(shX, shY + shH / 2);
+        ctx.lineTo(shX - shW / 2, shY + shH * 0.2);
+        ctx.lineTo(shX - shW / 2, shY - shH * 0.3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Scarf
+      if (extras.includes('scarf')) {
+        ctx.save();
+        ctx.strokeStyle = features.markings || '#cc4444';
+        ctx.lineWidth = 3 * s;
+        ctx.lineCap = 'round';
+        ctx.shadowColor = features.markings || '#cc4444';
+        ctx.shadowBlur = 5 * s;
+        const neckX = j.neck.x;
+        const neckY = j.neck.y;
+        const scarfWave = Math.sin(time * 0.003) * 5 * s;
+        const scarfWave2 = Math.sin(time * 0.005 + 2) * 3 * s;
+        ctx.beginPath();
+        ctx.moveTo(neckX + 2 * s, neckY);
+        ctx.quadraticCurveTo(
+          neckX - 10 * s + scarfWave, neckY + 15 * s,
+          neckX - 18 * s + scarfWave2, neckY + 30 * s
+        );
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Shoulder pads
+      if (extras.includes('shoulder_pads')) {
+        ctx.save();
+        ctx.fillStyle = '#1a1a2e';
+        ctx.strokeStyle = features.markings || '#666';
+        ctx.lineWidth = 1.5 * s;
+        const padW = 8 * s;
+        const padH = 5 * s;
+        // Left
+        ctx.beginPath();
+        ctx.ellipse(j.shoulderL.x - 1 * s, j.shoulderL.y - 3 * s, padW, padH, -0.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // Right
+        ctx.beginPath();
+        ctx.ellipse(j.shoulderR.x + 1 * s, j.shoulderR.y - 3 * s, padW, padH, 0.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
+  // ── Weapon Shapes ──
+
+  _drawWeaponShape(ctx, joints, weapon, s, glowColor, shape) {
     const hand = joints.handR;
+    const handL = joints.handL;
     const elbow = joints.elbowR;
 
-    // Weapon direction from forearm
     const ang = Math.atan2(hand.y - elbow.y, hand.x - elbow.x);
     const len = weapon.length * s;
-    const endX = hand.x + Math.cos(ang) * len;
-    const endY = hand.y + Math.sin(ang) * len;
 
-    // Glow
-    if (glowColor) {
+    // Helper: draw glow on a line
+    const _glow = (x1, y1, x2, y2, width) => {
+      if (!glowColor) return;
       ctx.save();
       ctx.shadowColor = glowColor;
       ctx.shadowBlur = 12 * s;
       ctx.strokeStyle = glowColor;
-      ctx.lineWidth = 3 * s;
+      ctx.lineWidth = width || 3 * s;
       ctx.globalAlpha = 0.4;
       ctx.beginPath();
-      ctx.moveTo(hand.x, hand.y);
-      ctx.lineTo(endX, endY);
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
       ctx.stroke();
       ctx.restore();
+    };
+
+    switch (shape) {
+      case 'katana': {
+        // Curved blade
+        const endX = hand.x + Math.cos(ang) * len;
+        const endY = hand.y + Math.sin(ang) * len;
+        const curveX = hand.x + Math.cos(ang) * len * 0.5 + Math.cos(ang + Math.PI / 2) * 6 * s;
+        const curveY = hand.y + Math.sin(ang) * len * 0.5 + Math.sin(ang + Math.PI / 2) * 6 * s;
+        if (glowColor) {
+          ctx.save();
+          ctx.shadowColor = glowColor;
+          ctx.shadowBlur = 12 * s;
+          ctx.strokeStyle = glowColor;
+          ctx.lineWidth = 3 * s;
+          ctx.globalAlpha = 0.4;
+          ctx.beginPath();
+          ctx.moveTo(hand.x, hand.y);
+          ctx.quadraticCurveTo(curveX, curveY, endX, endY);
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.strokeStyle = '#111';
+        ctx.lineWidth = weapon.width * s;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(hand.x, hand.y);
+        ctx.quadraticCurveTo(curveX, curveY, endX, endY);
+        ctx.stroke();
+        ctx.strokeStyle = glowColor || '#444';
+        ctx.lineWidth = 1.5 * s;
+        ctx.globalAlpha = 0.6;
+        ctx.beginPath();
+        ctx.moveTo(hand.x, hand.y);
+        ctx.quadraticCurveTo(curveX, curveY, endX, endY);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        break;
+      }
+      case 'hammer': {
+        const handleLen = len * 0.7;
+        const hEndX = hand.x + Math.cos(ang) * handleLen;
+        const hEndY = hand.y + Math.sin(ang) * handleLen;
+        // Handle
+        _glow(hand.x, hand.y, hEndX, hEndY);
+        ctx.strokeStyle = '#111';
+        ctx.lineWidth = weapon.width * s * 0.8;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(hand.x, hand.y);
+        ctx.lineTo(hEndX, hEndY);
+        ctx.stroke();
+        // Hammer head (thick rectangle)
+        ctx.save();
+        ctx.translate(hEndX, hEndY);
+        ctx.rotate(ang);
+        const hamW = 12 * s;
+        const hamH = 8 * s;
+        ctx.fillStyle = '#111';
+        ctx.fillRect(-hamW * 0.2, -hamH, hamW, hamH * 2);
+        if (glowColor) {
+          ctx.shadowColor = glowColor;
+          ctx.shadowBlur = 8 * s;
+          ctx.strokeStyle = glowColor;
+          ctx.lineWidth = 1.5 * s;
+          ctx.globalAlpha = 0.6;
+          ctx.strokeRect(-hamW * 0.2, -hamH, hamW, hamH * 2);
+          ctx.globalAlpha = 1;
+        }
+        ctx.restore();
+        break;
+      }
+      case 'claws': {
+        // 3 short parallel lines from hand
+        const clawLen = len * 0.5;
+        const spread = 0.25;
+        for (let i = -1; i <= 1; i++) {
+          const a = ang + i * spread;
+          const ex = hand.x + Math.cos(a) * clawLen;
+          const ey = hand.y + Math.sin(a) * clawLen;
+          _glow(hand.x, hand.y, ex, ey, 2 * s);
+          ctx.strokeStyle = '#111';
+          ctx.lineWidth = 2.5 * s;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(hand.x, hand.y);
+          ctx.lineTo(ex, ey);
+          ctx.stroke();
+          ctx.strokeStyle = glowColor || '#444';
+          ctx.lineWidth = 1 * s;
+          ctx.globalAlpha = 0.7;
+          ctx.beginPath();
+          ctx.moveTo(hand.x, hand.y);
+          ctx.lineTo(ex, ey);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+        break;
+      }
+      case 'scythe': {
+        const endX = hand.x + Math.cos(ang) * len;
+        const endY = hand.y + Math.sin(ang) * len;
+        // Long handle
+        _glow(hand.x, hand.y, endX, endY);
+        ctx.strokeStyle = '#111';
+        ctx.lineWidth = weapon.width * s * 0.7;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(hand.x, hand.y);
+        ctx.lineTo(endX, endY);
+        ctx.stroke();
+        // Curved blade at end
+        const bladeAng = ang + Math.PI * 0.6;
+        const bladeLen = len * 0.5;
+        const bladeEndX = endX + Math.cos(bladeAng) * bladeLen;
+        const bladeEndY = endY + Math.sin(bladeAng) * bladeLen;
+        const bladeCurveX = endX + Math.cos(ang + Math.PI * 0.3) * bladeLen * 0.7;
+        const bladeCurveY = endY + Math.sin(ang + Math.PI * 0.3) * bladeLen * 0.7;
+        ctx.strokeStyle = '#111';
+        ctx.lineWidth = 3 * s;
+        ctx.beginPath();
+        ctx.moveTo(endX, endY);
+        ctx.quadraticCurveTo(bladeCurveX, bladeCurveY, bladeEndX, bladeEndY);
+        ctx.stroke();
+        if (glowColor) {
+          ctx.strokeStyle = glowColor;
+          ctx.lineWidth = 1.5 * s;
+          ctx.globalAlpha = 0.6;
+          ctx.beginPath();
+          ctx.moveTo(endX, endY);
+          ctx.quadraticCurveTo(bladeCurveX, bladeCurveY, bladeEndX, bladeEndY);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+        break;
+      }
+      case 'axe': {
+        const endX = hand.x + Math.cos(ang) * len;
+        const endY = hand.y + Math.sin(ang) * len;
+        // Handle
+        _glow(hand.x, hand.y, endX, endY);
+        ctx.strokeStyle = '#111';
+        ctx.lineWidth = weapon.width * s * 0.8;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(hand.x, hand.y);
+        ctx.lineTo(endX, endY);
+        ctx.stroke();
+        // Triangular blade
+        const perpAng = ang + Math.PI / 2;
+        const bladeSize = 10 * s;
+        ctx.fillStyle = '#111';
+        ctx.beginPath();
+        ctx.moveTo(endX, endY);
+        ctx.lineTo(endX + Math.cos(perpAng) * bladeSize, endY + Math.sin(perpAng) * bladeSize);
+        ctx.lineTo(endX + Math.cos(ang) * 5 * s + Math.cos(perpAng) * bladeSize * 0.5, endY + Math.sin(ang) * 5 * s + Math.sin(perpAng) * bladeSize * 0.5);
+        ctx.closePath();
+        ctx.fill();
+        if (glowColor) {
+          ctx.strokeStyle = glowColor;
+          ctx.lineWidth = 1.5 * s;
+          ctx.globalAlpha = 0.6;
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+        break;
+      }
+      case 'dual_blades': {
+        // Right hand blade
+        const endRX = hand.x + Math.cos(ang) * len * 0.7;
+        const endRY = hand.y + Math.sin(ang) * len * 0.7;
+        _glow(hand.x, hand.y, endRX, endRY);
+        ctx.strokeStyle = '#111';
+        ctx.lineWidth = weapon.width * s;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(hand.x, hand.y);
+        ctx.lineTo(endRX, endRY);
+        ctx.stroke();
+        ctx.strokeStyle = glowColor || '#444';
+        ctx.lineWidth = 1.5 * s;
+        ctx.globalAlpha = 0.6;
+        ctx.beginPath();
+        ctx.moveTo(hand.x, hand.y);
+        ctx.lineTo(endRX, endRY);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        // Left hand blade
+        const elbowL = joints.elbowL;
+        const angL = Math.atan2(handL.y - elbowL.y, handL.x - elbowL.x);
+        const endLX = handL.x + Math.cos(angL) * len * 0.7;
+        const endLY = handL.y + Math.sin(angL) * len * 0.7;
+        _glow(handL.x, handL.y, endLX, endLY);
+        ctx.strokeStyle = '#111';
+        ctx.lineWidth = weapon.width * s;
+        ctx.beginPath();
+        ctx.moveTo(handL.x, handL.y);
+        ctx.lineTo(endLX, endLY);
+        ctx.stroke();
+        ctx.strokeStyle = glowColor || '#444';
+        ctx.lineWidth = 1.5 * s;
+        ctx.globalAlpha = 0.6;
+        ctx.beginPath();
+        ctx.moveTo(handL.x, handL.y);
+        ctx.lineTo(endLX, endLY);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        break;
+      }
+      case 'gauntlets': {
+        // Thick rectangles around both fists
+        const drawGauntlet = (hx, hy) => {
+          ctx.save();
+          ctx.fillStyle = '#111';
+          const gw = 7 * s;
+          const gh = 5 * s;
+          ctx.fillRect(hx - gw / 2, hy - gh / 2, gw, gh);
+          if (glowColor) {
+            ctx.shadowColor = glowColor;
+            ctx.shadowBlur = 8 * s;
+            ctx.strokeStyle = glowColor;
+            ctx.lineWidth = 1.5 * s;
+            ctx.globalAlpha = 0.6;
+            ctx.strokeRect(hx - gw / 2, hy - gh / 2, gw, gh);
+            ctx.globalAlpha = 1;
+          }
+          ctx.restore();
+        };
+        drawGauntlet(hand.x, hand.y);
+        drawGauntlet(handL.x, handL.y);
+        break;
+      }
+      case 'lance': {
+        // Very long thin line
+        const lanceLen = len * 1.6;
+        const endX = hand.x + Math.cos(ang) * lanceLen;
+        const endY = hand.y + Math.sin(ang) * lanceLen;
+        _glow(hand.x, hand.y, endX, endY);
+        ctx.strokeStyle = '#111';
+        ctx.lineWidth = weapon.width * s * 0.6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(hand.x, hand.y);
+        ctx.lineTo(endX, endY);
+        ctx.stroke();
+        // Point tip
+        const tipLen = 6 * s;
+        const perpAng = ang + Math.PI / 2;
+        ctx.fillStyle = '#111';
+        ctx.beginPath();
+        ctx.moveTo(endX, endY);
+        ctx.lineTo(endX - Math.cos(ang) * tipLen + Math.cos(perpAng) * 3 * s, endY - Math.sin(ang) * tipLen + Math.sin(perpAng) * 3 * s);
+        ctx.lineTo(endX - Math.cos(ang) * tipLen - Math.cos(perpAng) * 3 * s, endY - Math.sin(ang) * tipLen - Math.sin(perpAng) * 3 * s);
+        ctx.closePath();
+        ctx.fill();
+        if (glowColor) {
+          ctx.strokeStyle = glowColor;
+          ctx.lineWidth = 1 * s;
+          ctx.globalAlpha = 0.5;
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+        break;
+      }
+      case 'staff': {
+        const endX = hand.x + Math.cos(ang) * len;
+        const endY = hand.y + Math.sin(ang) * len;
+        // Long staff
+        _glow(hand.x, hand.y, endX, endY);
+        ctx.strokeStyle = '#111';
+        ctx.lineWidth = weapon.width * s * 0.7;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(hand.x, hand.y);
+        ctx.lineTo(endX, endY);
+        ctx.stroke();
+        // Orb at end
+        const orbR = 5 * s;
+        ctx.beginPath();
+        ctx.arc(endX, endY, orbR, 0, Math.PI * 2);
+        ctx.fillStyle = glowColor || '#444';
+        if (glowColor) {
+          ctx.shadowColor = glowColor;
+          ctx.shadowBlur = 15 * s;
+        }
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        break;
+      }
+      default: {
+        // Default sword (original behavior)
+        const endX = hand.x + Math.cos(ang) * len;
+        const endY = hand.y + Math.sin(ang) * len;
+        _glow(hand.x, hand.y, endX, endY);
+        ctx.strokeStyle = '#111';
+        ctx.lineWidth = weapon.width * s;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(hand.x, hand.y);
+        ctx.lineTo(endX, endY);
+        ctx.stroke();
+        ctx.strokeStyle = glowColor || '#444';
+        ctx.lineWidth = 1.5 * s;
+        ctx.globalAlpha = 0.6;
+        ctx.beginPath();
+        ctx.moveTo(hand.x, hand.y);
+        ctx.lineTo(endX, endY);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        break;
+      }
     }
-
-    // Weapon body
-    ctx.strokeStyle = '#111';
-    ctx.lineWidth = weapon.width * s;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(hand.x, hand.y);
-    ctx.lineTo(endX, endY);
-    ctx.stroke();
-
-    // Edge highlight
-    ctx.strokeStyle = glowColor || '#444';
-    ctx.lineWidth = 1.5 * s;
-    ctx.globalAlpha = 0.6;
-    ctx.beginPath();
-    ctx.moveTo(hand.x, hand.y);
-    ctx.lineTo(endX, endY);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
   }
 
-  _drawEyes(ctx, joints, s, color) {
+  // ── Aura ──
+
+  _drawAura(ctx, x, y, radius, color, intensity, time) {
+    ctx.save();
+    const pulse = Math.sin(time * 0.003) * 0.15 + 0.85;
+    const alpha = intensity * pulse;
+    const grad = ctx.createRadialGradient(x, y, 0, x, y, radius);
+    grad.addColorStop(0, color);
+    grad.addColorStop(0.4, color + '88');
+    grad.addColorStop(1, 'transparent');
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // ── Markings (glowing lines on body) ──
+
+  _drawMarkings(ctx, joints, s, markingColor) {
+    ctx.save();
+    ctx.strokeStyle = markingColor;
+    ctx.lineWidth = 1.5 * s;
+    ctx.shadowColor = markingColor;
+    ctx.shadowBlur = 6 * s;
+    ctx.globalAlpha = 0.7;
+    ctx.lineCap = 'round';
+
+    const j = joints;
+    // Torso center line
+    const neckMid = { x: j.neck.x, y: j.neck.y };
+    const hipMid = { x: (j.hipL.x + j.hipR.x) / 2, y: (j.hipL.y + j.hipR.y) / 2 };
+    ctx.beginPath();
+    ctx.moveTo(neckMid.x, neckMid.y + 3 * s);
+    ctx.lineTo(hipMid.x, hipMid.y);
+    ctx.stroke();
+
+    // Shoulder lines
+    ctx.beginPath();
+    ctx.moveTo(j.shoulderL.x, j.shoulderL.y);
+    ctx.lineTo(j.shoulderR.x, j.shoulderR.y);
+    ctx.stroke();
+
+    // Arm accent lines
+    ctx.lineWidth = 1 * s;
+    ctx.beginPath();
+    ctx.moveTo(j.elbowL.x, j.elbowL.y);
+    ctx.lineTo(j.handL.x, j.handL.y);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(j.elbowR.x, j.elbowR.y);
+    ctx.lineTo(j.handR.x, j.handR.y);
+    ctx.stroke();
+
+    // Hip V
+    ctx.beginPath();
+    ctx.moveTo(j.hipL.x, j.hipL.y);
+    ctx.lineTo(hipMid.x, hipMid.y - 3 * s);
+    ctx.lineTo(j.hipR.x, j.hipR.y);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  // ── Eyes ──
+
+  _drawEyes(ctx, joints, s, color, features = {}) {
     const hx = joints.head.x;
     const hy = joints.head.y;
     const eyeOff = 3.5 * s;
     const eyeSize = 1.8 * s;
+    const eyeCount = features.eyeCount || 2;
+    const eyeShape = features.eyeShape || 'normal';
 
     ctx.save();
     ctx.shadowColor = color;
     ctx.shadowBlur = 8 * s;
     ctx.fillStyle = color;
-    // Left eye
-    ctx.beginPath();
-    ctx.arc(hx - eyeOff * 0.3, hy - eyeOff * 0.15, eyeSize, 0, Math.PI * 2);
-    ctx.fill();
-    // Right eye
-    ctx.beginPath();
-    ctx.arc(hx + eyeOff * 0.7, hy - eyeOff * 0.15, eyeSize, 0, Math.PI * 2);
-    ctx.fill();
+
+    if (eyeShape === 'visor') {
+      // Single horizontal line across face
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.5 * s;
+      ctx.beginPath();
+      ctx.moveTo(hx - eyeOff * 1.2, hy - eyeOff * 0.15);
+      ctx.lineTo(hx + eyeOff * 1.5, hy - eyeOff * 0.15);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    const eyePositions = [];
+    if (eyeCount === 1) {
+      eyePositions.push({ x: hx + eyeOff * 0.2, y: hy - eyeOff * 0.15 });
+    } else if (eyeCount === 2) {
+      eyePositions.push({ x: hx - eyeOff * 0.3, y: hy - eyeOff * 0.15 });
+      eyePositions.push({ x: hx + eyeOff * 0.7, y: hy - eyeOff * 0.15 });
+    } else if (eyeCount === 3) {
+      eyePositions.push({ x: hx - eyeOff * 0.5, y: hy - eyeOff * 0.05 });
+      eyePositions.push({ x: hx + eyeOff * 0.2, y: hy - eyeOff * 0.4 });
+      eyePositions.push({ x: hx + eyeOff * 0.8, y: hy - eyeOff * 0.05 });
+    } else if (eyeCount >= 4) {
+      eyePositions.push({ x: hx - eyeOff * 0.4, y: hy - eyeOff * 0.4 });
+      eyePositions.push({ x: hx + eyeOff * 0.6, y: hy - eyeOff * 0.4 });
+      eyePositions.push({ x: hx - eyeOff * 0.3, y: hy + eyeOff * 0.15 });
+      eyePositions.push({ x: hx + eyeOff * 0.7, y: hy + eyeOff * 0.15 });
+    }
+
+    for (const ep of eyePositions) {
+      if (eyeShape === 'slit') {
+        // Narrow vertical slit
+        ctx.beginPath();
+        ctx.ellipse(ep.x, ep.y, eyeSize * 0.4, eyeSize * 1.3, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (eyeShape === 'wide') {
+        // Larger round eyes
+        ctx.beginPath();
+        ctx.arc(ep.x, ep.y, eyeSize * 1.6, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Normal round eyes
+        ctx.beginPath();
+        ctx.arc(ep.x, ep.y, eyeSize, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
     ctx.restore();
   }
 

@@ -868,3 +868,259 @@ export const REACTION_ANIMS = {
   parryStun: PARRY_STUN,
   hitJuggle: HIT_JUGGLE,
 };
+
+// ── GRAB / THROW ANIMATIONS ──
+
+export const GRAB_REACH = {
+  name: 'grabReach',
+  type: 'grab',
+  frames: [
+    { // Startup — arms reach forward
+      pose: {
+        spine: -HALF + 0.1,
+        upperArmL: -PI * 0.2, forearmL: -0.3,
+        upperArmR: -PI * 0.2, forearmR: -0.3,
+        upperLegL: HALF + 0.1, lowerLegL: HALF + 0.1,
+        upperLegR: HALF - 0.05, lowerLegR: HALF + 0.05,
+      },
+      duration: 150,
+      easing: 'ease-out',
+      offsetX: 5,
+    },
+  ],
+};
+
+export const GRAB_THROW = {
+  name: 'grabThrow',
+  type: 'grab',
+  sound: 'heavySlash',
+  frames: [
+    { // Lift — grab and hoist
+      pose: {
+        spine: -HALF - 0.3,
+        upperArmL: -PI * 0.8, forearmL: -0.5,
+        upperArmR: -PI * 0.8, forearmR: -0.5,
+        upperLegL: HALF + 0.15, lowerLegL: HALF + 0.2,
+        upperLegR: HALF - 0.1, lowerLegR: HALF + 0.1,
+      },
+      duration: 180,
+      easing: 'ease-out',
+      offsetY: -5,
+    },
+    { // Slam down
+      pose: {
+        spine: -HALF + 0.3,
+        upperArmR: 0.4, forearmR: 0.2,
+        upperArmL: -PI + 0.3, forearmL: 0.1,
+        upperLegL: HALF + 0.3, lowerLegL: HALF + 0.3,
+        upperLegR: HALF + 0.1, lowerLegR: HALF + 0.2,
+      },
+      duration: 120,
+      easing: 'ease-out',
+      offsetX: 8,
+      offsetY: 3,
+    },
+    { // Recovery
+      pose: {},
+      duration: 200,
+      offsetX: 0,
+      offsetY: 0,
+    },
+  ],
+};
+
+export const GRAB_WHIFF = {
+  name: 'grabWhiff',
+  type: 'grab',
+  frames: [
+    { // Reach and stumble
+      pose: {
+        spine: -HALF + 0.2,
+        upperArmL: -PI * 0.1, forearmL: -0.1,
+        upperArmR: -PI * 0.1, forearmR: -0.1,
+        upperLegL: HALF - 0.2, lowerLegL: HALF + 0.3,
+        upperLegR: HALF + 0.3, lowerLegR: HALF - 0.1,
+      },
+      duration: 150,
+      easing: 'ease-out',
+      offsetX: 10,
+    },
+    { // Stumble forward
+      pose: {
+        spine: -HALF + 0.3,
+        upperArmL: -PI * 0.3, forearmL: -0.2,
+        upperArmR: -PI * 0.2, forearmR: -0.2,
+      },
+      duration: 200,
+      offsetX: 15,
+    },
+    { // Recover
+      pose: {},
+      duration: 180,
+      offsetX: 0,
+    },
+  ],
+};
+
+export const GRAB_TECH = {
+  name: 'grabTech',
+  type: 'grab',
+  frames: [
+    { // Push apart
+      pose: {
+        spine: -HALF + 0.15,
+        upperArmL: -PI * 0.3, forearmL: -0.8,
+        upperArmR: -PI * 0.3, forearmR: -0.8,
+        upperLegL: HALF - 0.2, lowerLegL: HALF + 0.2,
+        upperLegR: HALF + 0.2, lowerLegR: HALF,
+      },
+      duration: 100,
+      easing: 'ease-out',
+      offsetX: -8,
+    },
+    { // Slide back
+      pose: {
+        upperArmL: -PI * 0.5, forearmL: -0.4,
+        upperArmR: -PI * 0.4, forearmR: -0.5,
+      },
+      duration: 150,
+      offsetX: -12,
+    },
+    { // Return to stance
+      pose: {},
+      duration: 120,
+      offsetX: 0,
+    },
+  ],
+};
+
+// ── CHARGED ATTACK ANIMATIONS ──
+
+export const CHARGE_HOLD = {
+  name: 'chargeHold',
+  type: 'charge',
+  loop: true,
+  frames: [
+    { // Weapon pulled back, body tense — slight tremble via two similar frames
+      pose: {
+        spine: -HALF - 0.25,
+        upperArmR: -PI * 0.85, forearmR: -1.3,
+        upperArmL: -PI * 0.6, forearmL: -0.7,
+        upperLegL: HALF + 0.1, lowerLegL: HALF + 0.15,
+        upperLegR: HALF - 0.05, lowerLegR: HALF + 0.1,
+      },
+      duration: 100,
+      offsetY: 2,
+    },
+    { // Slight tremble offset
+      pose: {
+        spine: -HALF - 0.27,
+        upperArmR: -PI * 0.87, forearmR: -1.28,
+        upperArmL: -PI * 0.62, forearmL: -0.68,
+        upperLegL: HALF + 0.12, lowerLegL: HALF + 0.13,
+        upperLegR: HALF - 0.03, lowerLegR: HALF + 0.12,
+      },
+      duration: 100,
+      offsetY: 1,
+    },
+  ],
+};
+
+export const CHARGE_RELEASE_1 = {
+  name: 'chargeRelease1',
+  type: 'attack',
+  sound: 'heavySlash',
+  frames: [
+    { // Normal swing
+      pose: {
+        spine: -HALF + 0.15,
+        upperArmR: 0.3, forearmR: 0.1,
+        upperArmL: -PI * 0.7, forearmL: -0.3,
+      },
+      duration: 90,
+      easing: 'ease-out',
+      hitbox: { x: 20, y: -50, w: 60, h: 35 },
+      hitStart: 0.05, hitEnd: 0.85,
+      damage: 18,
+      knockback: 8,
+      hitstun: 350,
+    },
+    { // Recovery
+      pose: {
+        spine: -HALF - 0.05,
+        upperArmR: -PI * 0.35, forearmR: -0.5,
+      },
+      duration: 220,
+    },
+  ],
+};
+
+export const CHARGE_RELEASE_2 = {
+  name: 'chargeRelease2',
+  type: 'attack',
+  sound: 'special',
+  frames: [
+    { // Powerful swing — wider hitbox
+      pose: {
+        spine: -HALF + 0.25,
+        upperArmR: 0.45, forearmR: 0.15,
+        upperArmL: -PI * 0.8, forearmL: -0.2,
+      },
+      duration: 80,
+      easing: 'ease-out',
+      hitbox: { x: 15, y: -55, w: 80, h: 45 },
+      hitStart: 0.05, hitEnd: 0.85,
+      damage: 18,
+      knockback: 10,
+      hitstun: 400,
+    },
+    { // Recovery
+      pose: {
+        spine: -HALF,
+        upperArmR: -PI * 0.3, forearmR: -0.4,
+      },
+      duration: 280,
+    },
+  ],
+};
+
+export const CHARGE_RELEASE_3 = {
+  name: 'chargeRelease3',
+  type: 'attack',
+  sound: 'special',
+  frames: [
+    { // Massive overhead slam — biggest hitbox
+      pose: {
+        spine: -HALF - 0.4,
+        upperArmR: -PI * 0.95, forearmR: -0.2,
+        upperArmL: -PI * 0.8, forearmL: -0.4,
+      },
+      duration: 60,
+    },
+    { // Impact
+      pose: {
+        spine: -HALF + 0.35,
+        upperArmR: 0.5, forearmR: 0.25,
+        upperArmL: -PI * 0.5, forearmL: -0.2,
+        upperLegL: HALF + 0.2, lowerLegL: HALF + 0.25,
+        upperLegR: HALF + 0.1, lowerLegR: HALF + 0.15,
+      },
+      duration: 70,
+      easing: 'ease-out',
+      hitbox: { x: 5, y: -65, w: 100, h: 60 },
+      hitStart: 0.05, hitEnd: 0.9,
+      damage: 18,
+      knockback: 14,
+      hitstun: 500,
+      offsetY: 5,
+    },
+    { // Recovery
+      pose: {
+        spine: -HALF,
+        upperArmR: -PI * 0.3, forearmR: -0.4,
+      },
+      duration: 350,
+      offsetY: 0,
+    },
+  ],
+};

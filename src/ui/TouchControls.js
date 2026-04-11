@@ -22,6 +22,7 @@ export default class TouchControls {
     this.input.registerButton('heavy', 0, 0, 0, 0);
     this.input.registerButton('kick', 0, 0, 0, 0);
     this.input.registerButton('special', 0, 0, 0, 0);
+    this.input.registerButton('grab', 0, 0, 0, 0);
 
     this.resize();
   }
@@ -42,11 +43,12 @@ export default class TouchControls {
       block: { x: leftBase, y: bottomY - btnSize - 8, w: btnSize, h: btnSize, label: 'BLK', color: '#336655' },
       dodge: { x: leftBase + btnSize + 8, y: bottomY - btnSize - 8, w: btnSize, h: btnSize, label: 'DGE', color: '#445566' },
 
-      // Right side: attacks
-      light:   { x: W - pad - btnSize * 2 - 8, y: bottomY, w: btnSize, h: btnSize, label: 'ATK', color: '#663322' },
-      heavy:   { x: W - pad - btnSize, y: bottomY, w: btnSize, h: btnSize, label: 'HVY', color: '#772222' },
-      kick:    { x: W - pad - btnSize * 2 - 8, y: bottomY - btnSize - 8, w: btnSize, h: btnSize, label: 'KCK', color: '#664422' },
-      special: { x: W - pad - btnSize, y: bottomY - btnSize - 8, w: btnSize, h: btnSize, label: 'SP!', color: '#553366' },
+      // Right side: attacks (3 columns x 2 rows)
+      light:   { x: W - pad - btnSize * 3 - 16, y: bottomY, w: btnSize, h: btnSize, label: 'ATK', color: '#663322' },
+      heavy:   { x: W - pad - btnSize * 2 - 8, y: bottomY, w: btnSize, h: btnSize, label: 'HVY', color: '#772222' },
+      grab:    { x: W - pad - btnSize, y: bottomY, w: btnSize, h: btnSize, label: 'GRB', color: '#336644' },
+      kick:    { x: W - pad - btnSize * 3 - 16, y: bottomY - btnSize - 8, w: btnSize, h: btnSize, label: 'KCK', color: '#664422' },
+      special: { x: W - pad - btnSize * 2 - 8, y: bottomY - btnSize - 8, w: btnSize, h: btnSize, label: 'SP!', color: '#553366' },
     };
 
     // Update input hitboxes
