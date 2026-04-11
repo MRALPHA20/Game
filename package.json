@@ -1,0 +1,23 @@
+{
+  "name": "shadow-ronin",
+  "version": "1.0.0",
+  "description": "Shadow Ronin - 2D Shadow Fighting RPG",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "cap:init": "cap init 'Shadow Ronin' com.shadowronin.game --web-dir dist",
+    "cap:add": "cap add android",
+    "cap:sync": "cap sync",
+    "cap:open": "cap open android",
+    "android": "npm run build && cap sync && cap open android"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@capacitor/android": "^6.0.0",
+    "@capacitor/cli": "^6.0.0",
+    "@capacitor/core": "^6.0.0",
+    "vite": "^5.4.0"
+  }
+}

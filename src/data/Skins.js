@@ -1,0 +1,437 @@
+// ── Skin / Character System with Tiers ──────────────────────────
+// Each skin is a full character with unique visuals, weapon, combos, and stats.
+// Tiers: Default (free), Common, Rare, Epic, Legendary
+// Players start with 5-6 free skins. Others unlocked with gold or IAP.
+
+export const TIERS = {
+  DEFAULT:   { name: 'Default',   color: '#aaaaaa', bgColor: '#1a1a1a', border: '#555555', multiplier: 1.0 },
+  COMMON:    { name: 'Common',    color: '#88cc88', bgColor: '#0a1a0a', border: '#44aa44', multiplier: 1.0 },
+  RARE:      { name: 'Rare',      color: '#4488ff', bgColor: '#0a0a1a', border: '#3366cc', multiplier: 1.05 },
+  EPIC:      { name: 'Epic',      color: '#cc44ff', bgColor: '#1a0a1a', border: '#9933cc', multiplier: 1.1 },
+  LEGENDARY: { name: 'Legendary', color: '#ffaa00', bgColor: '#1a1500', border: '#cc8800', multiplier: 1.15 },
+};
+
+// ── SKIN DEFINITIONS ──
+// free: true = available from start
+// cost: gold price to unlock (0 = free or IAP only)
+// iapOnly: true = can only be bought with real money
+// Each skin defines full fighter appearance + unique weapon + stats
+
+export const SKINS = [
+  // ═══════════════════════════════════════════
+  // DEFAULT TIER — Free starter skins (6)
+  // ═══════════════════════════════════════════
+  {
+    id: 'ronin',
+    name: 'Shadow Ronin',
+    title: 'The Wanderer',
+    desc: 'A masterless samurai walking the path of shadows.',
+    tier: 'DEFAULT',
+    free: true,
+    cost: 0,
+    stats: { maxHp: 100, attack: 10, defense: 5, speed: 150, critChance: 0.05, energyRegen: 8 },
+    weaponType: 'sword',
+    weapon: { length: 40, width: 2.5 },
+    weaponGlow: '#00aaff',
+    eyeColor: '#00ccff',
+    color: '#0a0a0a',
+    bodyScale: 1.0,
+    specials: ['dashStrike'],
+  },
+  {
+    id: 'brawler',
+    name: 'Iron Fist',
+    title: 'The Brawler',
+    desc: 'Raw power. No weapon needed.',
+    tier: 'DEFAULT',
+    free: true,
+    cost: 0,
+    stats: { maxHp: 140, attack: 14, defense: 8, speed: 110, critChance: 0.03, energyRegen: 6 },
+    weaponType: 'fists',
+    weapon: null,
+    weaponGlow: null,
+    eyeColor: '#ff6600',
+    color: '#1a0d05',
+    bodyScale: 1.2,
+    specials: ['spinKick'],
+  },
+  {
+    id: 'ninja',
+    name: 'Wind Dancer',
+    title: 'The Swift',
+    desc: 'Faster than the eye can follow.',
+    tier: 'DEFAULT',
+    free: true,
+    cost: 0,
+    stats: { maxHp: 70, attack: 8, defense: 3, speed: 210, critChance: 0.15, energyRegen: 10 },
+    weaponType: 'sword',
+    weapon: { length: 18, width: 1.5 },
+    weaponGlow: '#33ff88',
+    eyeColor: '#00ff88',
+    color: '#050d08',
+    bodyScale: 0.85,
+    specials: ['spinKick'],
+  },
+  {
+    id: 'knight',
+    name: 'Dragon Knight',
+    title: 'The Unstoppable',
+    desc: 'Slow but devastating. Each hit is a sentence.',
+    tier: 'DEFAULT',
+    free: true,
+    cost: 0,
+    stats: { maxHp: 160, attack: 18, defense: 12, speed: 90, critChance: 0.08, energyRegen: 5 },
+    weaponType: 'sword',
+    weapon: { length: 52, width: 3.5 },
+    weaponGlow: '#ff2200',
+    eyeColor: '#ff0000',
+    color: '#0d0200',
+    bodyScale: 1.3,
+    specials: ['shadowWave'],
+  },
+  {
+    id: 'monk',
+    name: 'Shadow Monk',
+    title: 'The Enlightened',
+    desc: 'Channels chi energy for devastating specials.',
+    tier: 'DEFAULT',
+    free: true,
+    cost: 0,
+    stats: { maxHp: 90, attack: 9, defense: 4, speed: 160, critChance: 0.06, energyRegen: 15 },
+    weaponType: 'fists',
+    weapon: null,
+    weaponGlow: null,
+    eyeColor: '#aa33ff',
+    color: '#100818',
+    bodyScale: 1.0,
+    specials: ['shadowWave', 'spinKick'],
+  },
+  {
+    id: 'assassin',
+    name: 'Void Assassin',
+    title: 'The Phantom',
+    desc: 'Glass cannon. Extreme speed, extreme risk.',
+    tier: 'DEFAULT',
+    free: true,
+    cost: 0,
+    stats: { maxHp: 55, attack: 12, defense: 1, speed: 230, critChance: 0.25, energyRegen: 12 },
+    weaponType: 'sword',
+    weapon: { length: 22, width: 2 },
+    weaponGlow: '#ff0066',
+    eyeColor: '#ff0066',
+    color: '#0d0008',
+    bodyScale: 0.9,
+    specials: ['dashStrike', 'spinKick'],
+  },
+
+  // ═══════════════════════════════════════════
+  // COMMON TIER — Affordable unlockables
+  // ═══════════════════════════════════════════
+  {
+    id: 'forest_ranger',
+    name: 'Forest Ranger',
+    title: 'Guardian of the Woods',
+    desc: 'A swift fighter wielding a long staff.',
+    tier: 'COMMON',
+    free: false,
+    cost: 500,
+    stats: { maxHp: 95, attack: 11, defense: 5, speed: 155, critChance: 0.06, energyRegen: 9 },
+    weaponType: 'spear',
+    weapon: { length: 55, width: 2 },
+    weaponGlow: '#44cc44',
+    eyeColor: '#44ff44',
+    color: '#081208',
+    bodyScale: 1.0,
+    specials: ['spinKick'],
+  },
+  {
+    id: 'pirate',
+    name: 'Sea Marauder',
+    title: 'Terror of the Coast',
+    desc: 'A cutlass-wielding pirate with dirty tricks.',
+    tier: 'COMMON',
+    free: false,
+    cost: 500,
+    stats: { maxHp: 105, attack: 12, defense: 4, speed: 140, critChance: 0.1, energyRegen: 8 },
+    weaponType: 'sword',
+    weapon: { length: 32, width: 3 },
+    weaponGlow: '#44aacc',
+    eyeColor: '#33ccff',
+    color: '#08101a',
+    bodyScale: 1.05,
+    specials: ['dashStrike'],
+  },
+  {
+    id: 'desert_nomad',
+    name: 'Desert Nomad',
+    title: 'Sand Drifter',
+    desc: 'Hardened by the desert sun. Dual curved blades.',
+    tier: 'COMMON',
+    free: false,
+    cost: 600,
+    stats: { maxHp: 90, attack: 11, defense: 4, speed: 170, critChance: 0.08, energyRegen: 9 },
+    weaponType: 'sword',
+    weapon: { length: 28, width: 2 },
+    weaponGlow: '#ccaa44',
+    eyeColor: '#ffcc33',
+    color: '#1a150a',
+    bodyScale: 0.95,
+    specials: ['spinKick'],
+  },
+  {
+    id: 'stone_guard',
+    name: 'Stone Guardian',
+    title: 'The Immovable',
+    desc: 'A temple protector. Huge spear, iron will.',
+    tier: 'COMMON',
+    free: false,
+    cost: 600,
+    stats: { maxHp: 150, attack: 13, defense: 11, speed: 85, critChance: 0.03, energyRegen: 6 },
+    weaponType: 'spear',
+    weapon: { length: 60, width: 3 },
+    weaponGlow: '#8866cc',
+    eyeColor: '#aa66ff',
+    color: '#0a0515',
+    bodyScale: 1.25,
+    specials: ['shadowWave'],
+  },
+
+  // ═══════════════════════════════════════════
+  // RARE TIER — Powerful mid-game unlocks
+  // ═══════════════════════════════════════════
+  {
+    id: 'ice_queen',
+    name: 'Frost Empress',
+    title: 'Queen of Ice',
+    desc: 'Freezing strikes that slow on hit. Elegant and deadly.',
+    tier: 'RARE',
+    free: false,
+    cost: 1500,
+    stats: { maxHp: 100, attack: 14, defense: 6, speed: 160, critChance: 0.1, energyRegen: 10 },
+    weaponType: 'sword',
+    weapon: { length: 38, width: 2.5 },
+    weaponGlow: '#00ccff',
+    eyeColor: '#00eeff',
+    color: '#050a12',
+    bodyScale: 0.95,
+    specials: ['dashStrike', 'shadowWave'],
+  },
+  {
+    id: 'fire_lord',
+    name: 'Inferno Lord',
+    title: 'Master of Flame',
+    desc: 'Burns with every strike. High damage, high risk.',
+    tier: 'RARE',
+    free: false,
+    cost: 1500,
+    stats: { maxHp: 110, attack: 16, defense: 5, speed: 145, critChance: 0.08, energyRegen: 8 },
+    weaponType: 'sword',
+    weapon: { length: 42, width: 3 },
+    weaponGlow: '#ff4400',
+    eyeColor: '#ff2200',
+    color: '#150500',
+    bodyScale: 1.1,
+    specials: ['dashStrike', 'spinKick'],
+  },
+  {
+    id: 'thunder_god',
+    name: 'Thunder Shogun',
+    title: 'Voice of the Storm',
+    desc: 'Lightning-fast katana strikes with electrifying combos.',
+    tier: 'RARE',
+    free: false,
+    cost: 1800,
+    stats: { maxHp: 95, attack: 13, defense: 5, speed: 180, critChance: 0.12, energyRegen: 11 },
+    weaponType: 'sword',
+    weapon: { length: 40, width: 2.5 },
+    weaponGlow: '#ffff44',
+    eyeColor: '#ffff00',
+    color: '#0d0d08',
+    bodyScale: 1.0,
+    specials: ['dashStrike', 'spinKick'],
+  },
+  {
+    id: 'blood_dancer',
+    name: 'Blood Dancer',
+    title: 'The Crimson Waltz',
+    desc: 'Graceful and lethal. Steals life with each combo.',
+    tier: 'RARE',
+    free: false,
+    cost: 2000,
+    stats: { maxHp: 85, attack: 14, defense: 3, speed: 190, critChance: 0.15, energyRegen: 10 },
+    weaponType: 'sword',
+    weapon: { length: 30, width: 2 },
+    weaponGlow: '#cc0033',
+    eyeColor: '#ff0044',
+    color: '#100308',
+    bodyScale: 0.9,
+    specials: ['spinKick', 'dashStrike'],
+  },
+
+  // ═══════════════════════════════════════════
+  // EPIC TIER — Premium power
+  // ═══════════════════════════════════════════
+  {
+    id: 'demon_king',
+    name: 'Demon King',
+    title: 'Lord of the Abyss',
+    desc: 'Fused with demonic power. Devastating in every way.',
+    tier: 'EPIC',
+    free: false,
+    cost: 4000,
+    stats: { maxHp: 130, attack: 18, defense: 8, speed: 155, critChance: 0.1, energyRegen: 10 },
+    weaponType: 'sword',
+    weapon: { length: 48, width: 3.5 },
+    weaponGlow: '#ff0044',
+    eyeColor: '#ff0000',
+    color: '#0a0005',
+    bodyScale: 1.2,
+    specials: ['dashStrike', 'shadowWave'],
+  },
+  {
+    id: 'celestial',
+    name: 'Celestial Sage',
+    title: 'The Ascended',
+    desc: 'Transcended mortal limits. Pure chi warrior.',
+    tier: 'EPIC',
+    free: false,
+    cost: 4500,
+    stats: { maxHp: 100, attack: 15, defense: 6, speed: 175, critChance: 0.12, energyRegen: 18 },
+    weaponType: 'fists',
+    weapon: null,
+    weaponGlow: null,
+    eyeColor: '#ffcc00',
+    color: '#0d0a00',
+    bodyScale: 1.05,
+    specials: ['shadowWave', 'spinKick', 'dashStrike'],
+  },
+  {
+    id: 'neon_phantom',
+    name: 'Neon Phantom',
+    title: 'Glitch in Reality',
+    desc: 'Phases through attacks. Impossible to predict.',
+    tier: 'EPIC',
+    free: false,
+    cost: 5000,
+    stats: { maxHp: 75, attack: 14, defense: 2, speed: 220, critChance: 0.2, energyRegen: 14 },
+    weaponType: 'sword',
+    weapon: { length: 35, width: 2 },
+    weaponGlow: '#00ffcc',
+    eyeColor: '#00ffaa',
+    color: '#030d0a',
+    bodyScale: 0.9,
+    specials: ['dashStrike', 'spinKick'],
+  },
+
+  // ═══════════════════════════════════════════
+  // LEGENDARY TIER — Ultimate skins
+  // ═══════════════════════════════════════════
+  {
+    id: 'void_emperor',
+    name: 'Void Emperor',
+    title: 'Ruler of Nothing',
+    desc: 'The ultimate warrior. Commands the void itself.',
+    tier: 'LEGENDARY',
+    free: false,
+    cost: 10000,
+    stats: { maxHp: 120, attack: 20, defense: 10, speed: 170, critChance: 0.15, energyRegen: 14 },
+    weaponType: 'sword',
+    weapon: { length: 50, width: 3.5 },
+    weaponGlow: '#ff00aa',
+    eyeColor: '#ff0088',
+    color: '#050005',
+    bodyScale: 1.3,
+    specials: ['dashStrike', 'shadowWave', 'spinKick'],
+  },
+  {
+    id: 'dragon_god',
+    name: 'Dragon God',
+    title: 'The Eternal Flame',
+    desc: 'Ancient dragon spirit in human form. Unmatched power.',
+    tier: 'LEGENDARY',
+    free: false,
+    cost: 12000,
+    stats: { maxHp: 140, attack: 22, defense: 9, speed: 160, critChance: 0.12, energyRegen: 12 },
+    weaponType: 'sword',
+    weapon: { length: 55, width: 4 },
+    weaponGlow: '#ff6600',
+    eyeColor: '#ff4400',
+    color: '#0a0300',
+    bodyScale: 1.35,
+    specials: ['dashStrike', 'shadowWave', 'spinKick'],
+  },
+  {
+    id: 'shadow_reaper',
+    name: 'Shadow Reaper',
+    title: 'Death Incarnate',
+    desc: 'The final boss of existence. IAP exclusive.',
+    tier: 'LEGENDARY',
+    free: false,
+    cost: 0,
+    iapOnly: true,
+    iapProductId: 'shadow_ronin_skin_reaper',
+    iapPrice: '$9.99',
+    stats: { maxHp: 110, attack: 20, defense: 7, speed: 200, critChance: 0.18, energyRegen: 15 },
+    weaponType: 'sword',
+    weapon: { length: 48, width: 3 },
+    weaponGlow: '#aa00ff',
+    eyeColor: '#cc00ff',
+    color: '#050010',
+    bodyScale: 1.15,
+    specials: ['dashStrike', 'shadowWave', 'spinKick'],
+  },
+  {
+    id: 'golden_warrior',
+    name: 'Golden Warrior',
+    title: 'The Gilded Champion',
+    desc: 'Forged in pure gold. Premium exclusive.',
+    tier: 'LEGENDARY',
+    free: false,
+    cost: 0,
+    iapOnly: true,
+    iapProductId: 'shadow_ronin_skin_golden',
+    iapPrice: '$4.99',
+    stats: { maxHp: 115, attack: 17, defense: 8, speed: 175, critChance: 0.14, energyRegen: 12 },
+    weaponType: 'sword',
+    weapon: { length: 42, width: 3 },
+    weaponGlow: '#ffcc00',
+    eyeColor: '#ffaa00',
+    color: '#1a1200',
+    bodyScale: 1.1,
+    specials: ['dashStrike', 'shadowWave'],
+  },
+];
+
+// ── Helpers ──
+
+export function getSkinById(id) {
+  return SKINS.find(s => s.id === id) || SKINS[0];
+}
+
+export function getFreeSkins() {
+  return SKINS.filter(s => s.free);
+}
+
+export function getSkinsByTier(tier) {
+  return SKINS.filter(s => s.tier === tier);
+}
+
+export function getUnlockableSkins(ownedIds, gold) {
+  return SKINS.filter(s => !s.free && !s.iapOnly && !ownedIds.includes(s.id) && s.cost <= gold);
+}
+
+export function getTierInfo(tier) {
+  return TIERS[tier] || TIERS.DEFAULT;
+}
+
+// Apply tier stat multiplier
+export function applySkinStats(skin) {
+  const tier = TIERS[skin.tier] || TIERS.DEFAULT;
+  const m = tier.multiplier;
+  return {
+    ...skin.stats,
+    maxHp: Math.floor(skin.stats.maxHp * m),
+    attack: Math.floor(skin.stats.attack * m),
+    defense: Math.floor(skin.stats.defense * m),
+  };
+}
