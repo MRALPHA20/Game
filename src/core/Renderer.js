@@ -324,8 +324,10 @@ export default class Renderer {
   drawSkeleton(skeleton, x, y, facing, color = '#000', weaponGlow = null, scale = 1, features = {}) {
     const ctx = this.ctx;
     const s = this.scale * scale;
-    const dir = facing; // 1 = right, -1 = left
+    const dir = facing;
     const time = Date.now();
+    // Accent color — used for all visible outlines/edges on features
+    const accent = features.markings || features.auraColor || weaponGlow || '#ff4400';
 
     ctx.save();
     ctx.translate(x, y);
@@ -333,47 +335,98 @@ export default class Renderer {
 
     const joints = skeleton.getWorldPositions(s);
 
-    // Draw aura behind everything
+    // 1. Aura behind everything (increased intensity)
     if (features.auraColor) {
-      this._drawAura(ctx, joints.neck.x, joints.neck.y, 50 * s, features.auraColor, features.auraIntensity || 0.3, time);
+      this._drawAura(ctx, joints.neck.x, joints.neck.y, 60 * s, features.auraColor, (features.auraIntensity || 0.3) * 1.5, time);
     }
 
-    // Draw extras behind body (cape, wings)
-    if (features.extras && features.extras.length > 0) {
-      this._drawExtras(ctx, joints, s, features, time, 'behind');
+    // 2. Extras behind body (cape, wings) — drawn with colored edges
+    if (features.extras?.length > 0) {
+      this._drawExtras(ctx, joints, s, features, time, 'behind', accent);
     }
 
-    // Draw shadow body (respects bodyType)
+    // 3. Body outline glow (colored edge around silhouette)
+    this._drawBodyOutline(ctx, joints, s, accent, features.bodyType || 'normal');
+
+    // 4. Shadow body fill
     this._drawShadowBody(ctx, joints, s, color, features.bodyType || 'normal');
 
-    // Draw body features (armor plates, robes)
+    // 5. Body features with colored edges (armor, robes)
     if (features.bodyType && features.bodyType !== 'normal') {
-      this._drawBodyFeatures(ctx, joints, s, features);
+      this._drawBodyFeatures(ctx, joints, s, features, accent);
     }
 
-    // Draw extras in front (tail, shield, scarf, shoulder_pads)
-    if (features.extras && features.extras.length > 0) {
-      this._drawExtras(ctx, joints, s, features, time, 'front');
+    // 6. Extras in front — colored edges
+    if (features.extras?.length > 0) {
+      this._drawExtras(ctx, joints, s, features, time, 'front', accent);
     }
 
-    // Draw markings on body
+    // 7. Markings — glowing lines
     if (features.markings) {
       this._drawMarkings(ctx, joints, s, features.markings);
     }
 
-    // Draw weapon
+    // 8. Weapon
     if (skeleton.weapon) {
-      const weaponShape = features.weaponShape || 'sword';
-      this._drawWeaponShape(ctx, joints, skeleton.weapon, s, weaponGlow, weaponShape);
+      this._drawWeaponShape(ctx, joints, skeleton.weapon, s, weaponGlow, features.weaponShape || 'sword');
+    } else if (features.weaponShape === 'gauntlets' || features.weaponShape === 'claws') {
+      // Weaponless characters with gauntlets/claws still get drawn
+      this._drawWeaponShape(ctx, joints, { length: 15, width: 3 }, s, weaponGlow || accent, features.weaponShape);
     }
 
-    // Draw head features (helmet, crown, horns, etc.)
+    // 9. Head features — drawn with colored accent outlines
     if (features.headType && features.headType !== 'normal') {
-      this._drawHeadFeatures(ctx, joints, s, features);
+      this._drawHeadFeatures(ctx, joints, s, features, accent);
     }
 
-    // Draw eyes
-    this._drawEyes(ctx, joints, s, weaponGlow || '#ff4400', features);
+    // 10. Eyes
+    this._drawEyes(ctx, joints, s, weaponGlow || accent, features);
+
+    ctx.restore();
+  }
+
+  // ── Body outline glow — colored edge around the entire silhouette ──
+  _drawBodyOutline(ctx, j, s, accent, bodyType) {
+    const shoulderMult = bodyType === 'bulky' ? 1.5 : bodyType === 'slim' ? 0.7 : bodyType === 'armored' ? 1.3 : 1;
+    const lw = bodyType === 'bulky' ? 2.5 : bodyType === 'slim' ? 1.5 : 2;
+
+    ctx.save();
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = lw * s;
+    ctx.globalAlpha = 0.35;
+    ctx.shadowColor = accent;
+    ctx.shadowBlur = 8 * s;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Head outline
+    const headR = 10 * s;
+    ctx.beginPath();
+    ctx.arc(j.head.x, j.head.y, headR + 1, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Torso outline
+    ctx.beginPath();
+    ctx.moveTo(j.shoulderL.x - 4 * s * shoulderMult, j.shoulderL.y);
+    ctx.lineTo(j.shoulderR.x + 4 * s * shoulderMult, j.shoulderR.y);
+    ctx.lineTo(j.hipR.x + 3 * s, j.hipR.y);
+    ctx.lineTo(j.hipL.x - 3 * s, j.hipL.y);
+    ctx.closePath();
+    ctx.stroke();
+
+    // Limbs outline
+    const limbs = [
+      [j.shoulderL, j.elbowL], [j.elbowL, j.handL],
+      [j.shoulderR, j.elbowR], [j.elbowR, j.handR],
+      [j.hipL, j.kneeL], [j.kneeL, j.footL],
+      [j.hipR, j.kneeR], [j.kneeR, j.footR],
+    ];
+    limbs.forEach(([a, b]) => {
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    });
 
     ctx.restore();
   }
@@ -441,16 +494,19 @@ export default class Renderer {
 
   // ── Head Features ──
 
-  _drawHeadFeatures(ctx, joints, s, features) {
+  _drawHeadFeatures(ctx, joints, s, features, accent = '#888') {
     ctx.save();
     const hx = joints.head.x;
     const hy = joints.head.y;
     const headR = 10 * s;
+    // All head features use accent color for visible edges
+    ctx.shadowColor = accent;
+    ctx.shadowBlur = 6 * s;
 
     switch (features.headType) {
       case 'helmet': {
-        ctx.fillStyle = '#1a1a2e';
-        ctx.strokeStyle = features.markings || '#555';
+        ctx.fillStyle = '#0a0a15';
+        ctx.strokeStyle = accent;
         ctx.lineWidth = 1.5 * s;
         // Rounded helmet shape
         ctx.beginPath();
@@ -461,7 +517,7 @@ export default class Renderer {
         ctx.fill();
         ctx.stroke();
         // Visor slit
-        ctx.strokeStyle = features.markings || '#888';
+        ctx.strokeStyle = accent;
         ctx.lineWidth = 2 * s;
         ctx.beginPath();
         ctx.moveTo(hx - headR * 0.7, hy - headR * 0.1);
@@ -489,10 +545,10 @@ export default class Renderer {
         break;
       }
       case 'horns': {
-        ctx.strokeStyle = features.markings || '#aa4444';
+        ctx.strokeStyle = accent;
         ctx.lineWidth = 3 * s;
         ctx.lineCap = 'round';
-        ctx.shadowColor = features.markings || '#aa4444';
+        ctx.shadowColor = accent;
         ctx.shadowBlur = 4 * s;
         // Left horn
         ctx.beginPath();
@@ -508,7 +564,7 @@ export default class Renderer {
       }
       case 'hood': {
         ctx.fillStyle = '#0a0a12';
-        ctx.strokeStyle = features.markings || '#333';
+        ctx.strokeStyle = accent;
         ctx.lineWidth = 1 * s;
         ctx.beginPath();
         ctx.moveTo(hx - headR * 1.3, hy + headR * 0.5);
@@ -521,7 +577,7 @@ export default class Renderer {
       }
       case 'mask': {
         ctx.fillStyle = '#1a1a2e';
-        ctx.strokeStyle = features.markings || '#666';
+        ctx.strokeStyle = accent;
         ctx.lineWidth = 1.5 * s;
         // Angular mask covering lower face
         ctx.beginPath();
@@ -536,10 +592,10 @@ export default class Renderer {
         break;
       }
       case 'spiky': {
-        ctx.strokeStyle = features.markings || '#aaa';
+        ctx.strokeStyle = accent;
         ctx.lineWidth = 2.5 * s;
         ctx.lineCap = 'round';
-        ctx.shadowColor = features.markings || '#aaa';
+        ctx.shadowColor = accent;
         ctx.shadowBlur = 3 * s;
         const spikes = 7;
         for (let i = 0; i < spikes; i++) {
@@ -554,8 +610,8 @@ export default class Renderer {
         break;
       }
       case 'mohawk': {
-        ctx.fillStyle = features.markings || '#cc2222';
-        ctx.shadowColor = features.markings || '#cc2222';
+        ctx.fillStyle = accent;
+        ctx.shadowColor = accent;
         ctx.shadowBlur = 6 * s;
         ctx.beginPath();
         ctx.moveTo(hx - headR * 0.15, hy - headR * 0.6);
@@ -571,7 +627,7 @@ export default class Renderer {
       }
       case 'samurai': {
         ctx.fillStyle = '#1a1a2e';
-        ctx.strokeStyle = features.markings || '#888';
+        ctx.strokeStyle = accent;
         ctx.lineWidth = 1.5 * s;
         // Wide crescent/menpo helmet
         ctx.beginPath();
@@ -602,15 +658,17 @@ export default class Renderer {
 
   // ── Body Features ──
 
-  _drawBodyFeatures(ctx, joints, s, features) {
+  _drawBodyFeatures(ctx, joints, s, features, accent = '#888') {
     ctx.save();
     const j = joints;
+    ctx.shadowColor = accent;
+    ctx.shadowBlur = 4 * s;
 
     switch (features.bodyType) {
       case 'armored': {
         // Chest plate
-        ctx.fillStyle = '#1a1a2e';
-        ctx.strokeStyle = features.markings || '#556';
+        ctx.fillStyle = '#0a0a15';
+        ctx.strokeStyle = accent;
         ctx.lineWidth = 1.5 * s;
         const chestL = j.shoulderL.x - 6 * s;
         const chestR = j.shoulderR.x + 6 * s;
@@ -647,7 +705,7 @@ export default class Renderer {
       }
       case 'robed': {
         ctx.fillStyle = '#0c0c18';
-        ctx.strokeStyle = features.markings || '#333';
+        ctx.strokeStyle = accent;
         ctx.lineWidth = 1 * s;
         const robeTop = j.neck.y;
         const robeBot = j.footL.y + 2 * s;
@@ -661,7 +719,7 @@ export default class Renderer {
         ctx.stroke();
         // Belt
         const beltY = (j.hipL.y + j.hipR.y) / 2;
-        ctx.strokeStyle = features.markings || '#555';
+        ctx.strokeStyle = accent;
         ctx.lineWidth = 2 * s;
         ctx.beginPath();
         ctx.moveTo(j.hipL.x - 8 * s, beltY);
@@ -676,7 +734,7 @@ export default class Renderer {
 
   // ── Extras (cape, wings, tail, shield, scarf, shoulder_pads) ──
 
-  _drawExtras(ctx, joints, s, features, time, pass) {
+  _drawExtras(ctx, joints, s, features, time, pass, accent = '#888') {
     const extras = features.extras;
     const j = joints;
 
@@ -684,8 +742,10 @@ export default class Renderer {
       // Cape
       if (extras.includes('cape')) {
         ctx.save();
-        ctx.fillStyle = '#0a0a1a';
-        ctx.strokeStyle = features.markings || '#333';
+        ctx.fillStyle = '#0a0a12';
+        ctx.strokeStyle = accent;
+        ctx.shadowColor = accent;
+        ctx.shadowBlur = 5 * s;
         ctx.lineWidth = 1 * s;
         const capeTop = j.neck.y;
         const capeLen = 55 * s;
@@ -712,7 +772,7 @@ export default class Renderer {
       // Wings
       if (extras.includes('wings')) {
         ctx.save();
-        ctx.strokeStyle = features.markings || '#555';
+        ctx.strokeStyle = accent;
         ctx.fillStyle = 'rgba(30,30,60,0.8)';
         ctx.lineWidth = 2 * s;
         const wingFlap = Math.sin(time * 0.004) * 5 * s;
@@ -746,10 +806,10 @@ export default class Renderer {
       // Tail
       if (extras.includes('tail')) {
         ctx.save();
-        ctx.strokeStyle = features.markings || '#555';
+        ctx.strokeStyle = accent;
         ctx.lineWidth = 3 * s;
         ctx.lineCap = 'round';
-        ctx.shadowColor = features.markings || '#555';
+        ctx.shadowColor = accent;
         ctx.shadowBlur = 4 * s;
         const hipMidX = (j.hipL.x + j.hipR.x) / 2;
         const hipMidY = (j.hipL.y + j.hipR.y) / 2;
@@ -768,7 +828,7 @@ export default class Renderer {
       if (extras.includes('shield')) {
         ctx.save();
         ctx.fillStyle = '#1a1a2e';
-        ctx.strokeStyle = features.markings || '#666';
+        ctx.strokeStyle = accent;
         ctx.lineWidth = 2 * s;
         const shX = j.handL.x;
         const shY = j.handL.y;
@@ -790,10 +850,10 @@ export default class Renderer {
       // Scarf
       if (extras.includes('scarf')) {
         ctx.save();
-        ctx.strokeStyle = features.markings || '#cc4444';
+        ctx.strokeStyle = accent;
         ctx.lineWidth = 3 * s;
         ctx.lineCap = 'round';
-        ctx.shadowColor = features.markings || '#cc4444';
+        ctx.shadowColor = accent;
         ctx.shadowBlur = 5 * s;
         const neckX = j.neck.x;
         const neckY = j.neck.y;
@@ -813,7 +873,7 @@ export default class Renderer {
       if (extras.includes('shoulder_pads')) {
         ctx.save();
         ctx.fillStyle = '#1a1a2e';
-        ctx.strokeStyle = features.markings || '#666';
+        ctx.strokeStyle = accent;
         ctx.lineWidth = 1.5 * s;
         const padW = 8 * s;
         const padH = 5 * s;
