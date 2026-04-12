@@ -328,6 +328,8 @@ export default class Renderer {
     const time = Date.now();
     // Accent color — used for all visible outlines/edges on features
     const accent = features.markings || features.auraColor || weaponGlow || '#ff4400';
+    // Body fill — use a darkened tint of the accent so characters have VISIBLE COLOR
+    const bodyFill = this._tintColor(accent, 0.3); // 30% of accent color as body fill
 
     ctx.save();
     ctx.translate(x, y);
@@ -348,8 +350,8 @@ export default class Renderer {
     // 3. Body outline glow (colored edge around silhouette)
     this._drawBodyOutline(ctx, joints, s, accent, features.bodyType || 'normal');
 
-    // 4. Shadow body fill
-    this._drawShadowBody(ctx, joints, s, color, features.bodyType || 'normal');
+    // 4. Colored body fill (tinted, not pure black)
+    this._drawShadowBody(ctx, joints, s, bodyFill, features.bodyType || 'normal');
 
     // 5. Body features with colored edges (armor, robes)
     if (features.bodyType && features.bodyType !== 'normal') {
@@ -1670,5 +1672,32 @@ export default class Renderer {
     grad.addColorStop(1, 'rgba(0,0,0,0.5)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
+  }
+
+  // ── Utility: create a tinted color from a hex color ──
+  // Returns a darkened version of the accent color for body fills
+  _tintColor(hex, intensity = 0.3) {
+    // Parse hex color
+    const h = hex.replace('#', '');
+    let r = 0, g = 0, b = 0;
+    if (h.length === 3) {
+      r = parseInt(h[0] + h[0], 16);
+      g = parseInt(h[1] + h[1], 16);
+      b = parseInt(h[2] + h[2], 16);
+    } else if (h.length >= 6) {
+      r = parseInt(h.substring(0, 2), 16);
+      g = parseInt(h.substring(2, 4), 16);
+      b = parseInt(h.substring(4, 6), 16);
+    }
+    // Darken: mix with black at given intensity
+    r = Math.floor(r * intensity);
+    g = Math.floor(g * intensity);
+    b = Math.floor(b * intensity);
+    // Ensure minimum visibility
+    const minBright = 15;
+    r = Math.max(minBright, r);
+    g = Math.max(minBright, g);
+    b = Math.max(minBright, b);
+    return `rgb(${r},${g},${b})`;
   }
 }
