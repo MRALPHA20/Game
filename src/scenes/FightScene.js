@@ -104,6 +104,7 @@ export default class FightScene {
       color: skin.color,
       bodyScale: skin.bodyScale,
       features: skin.features || null,
+      passive: skin.passive || null,
       specials: save.activeSkills.length > 0 ? save.activeSkills : skin.specials,
     });
 
@@ -385,6 +386,7 @@ export default class FightScene {
         const dmg = this.enemy.takeDamage(hit.damage, hit.kb, hit.hitstun, hit.isCrit, this.player, hit.armorBreak || false);
         this.player.hitThisSwing = true;
         this.player.activeHit = null;
+        this.player._applyPostHitPassive(dmg, this.enemy);
         this.totalDamageDealt += dmg;
         this.currentCombo++;
         this.comboDisplay = this.currentCombo;
@@ -443,9 +445,10 @@ export default class FightScene {
       const py = 0;
 
       if (Math.abs(ex - px) < hb.w && Math.abs(ey - py) < hb.h + 20) {
-        this.player.takeDamage(hit.damage, hit.kb, hit.hitstun, hit.isCrit, this.enemy, hit.armorBreak || false);
+        const eDmg = this.player.takeDamage(hit.damage, hit.kb, hit.hitstun, hit.isCrit, this.enemy, hit.armorBreak || false);
         this.enemy.hitThisSwing = true;
         this.enemy.activeHit = null;
+        this.enemy._applyPostHitPassive(eDmg, this.player);
         this.currentCombo = 0;
         this.screenShake.intensity = Math.min(5, hit.kb * 0.3);
         this.screenFlash = { color: '#ff0000', alpha: 0.15 };
@@ -802,6 +805,13 @@ export default class FightScene {
     // Player energy
     r.drawBar(pad, pad + barH + 4, barW * 0.7, 6, this.player.energy / this.player.maxEnergy, '#ffaa00', 'rgba(0,0,0,0.3)');
 
+    // Player passive ability name
+    if (this.player.passive) {
+      r.drawText(this.player.passive.name, pad + 2, pad + barH + 18, {
+        size: 7, color: '#88ccff', font: 'monospace', align: 'left',
+      });
+    }
+
     // Enemy HP
     r.drawBar(W - pad - barW, pad, barW, barH, this.enemy.hp / this.enemy.maxHp, '#ff3333', 'rgba(0,0,0,0.5)', '#772222');
     r.drawText(this.enemy.name, W - pad - barW / 2, pad + barH / 2, {
@@ -810,6 +820,13 @@ export default class FightScene {
 
     // Enemy energy
     r.drawBar(W - pad - barW * 0.7, pad + barH + 4, barW * 0.7, 6, this.enemy.energy / this.enemy.maxEnergy, '#ffaa00', 'rgba(0,0,0,0.3)');
+
+    // Enemy passive ability name
+    if (this.enemy.passive) {
+      r.drawText(this.enemy.passive.name, W - pad - 2, pad + barH + 18, {
+        size: 7, color: '#ff8888', font: 'monospace', align: 'right',
+      });
+    }
 
     // Round indicators
     if (this.maxRounds > 1) {

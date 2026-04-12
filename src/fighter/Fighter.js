@@ -72,6 +72,7 @@ export default class Fighter {
     this.weaponGlow = config.weaponGlow || null;
     this.bodyScale = config.bodyScale || 1;
     this.features = config.features || null; // Visual features (helmet, cape, aura, etc.)
+    this.passive = config.passive || null;   // Passive ability from skin
 
     // Effects
     this.hitEffects = [];    // [{x, y, size, color, timer, maxTime}]
@@ -489,11 +490,29 @@ export default class Fighter {
       (hitbox, damage, kb, hitstun) => {
         if (!this.hitThisSwing) {
           const isCrit = Math.random() < this.critChance;
-          const finalDamage = (damage + this.attack * 0.3) * comboMult * counterMult * (isCrit ? 1.5 : 1);
-          const finalKb = kb * counterKbMult;
+          let finalDamage = (damage + this.attack * 0.3) * comboMult * counterMult * (isCrit ? 1.5 : 1);
+          let finalKb = kb * counterKbMult;
+          let armorBreak = false;
+
+          // Apply passive modifiers
+          if (this.passive) {
+            switch (this.passive.id) {
+              case 'burn_on_hit': finalDamage += 3; break;
+              case 'backstab': if (this.comboCount <= 1) finalDamage *= 2; break;
+              case 'execute': // target hp check happens at damage time; approximate with bonus flag
+                this._executePassive = true; break;
+              case 'rage': finalDamage *= 1 + (1 - this.hp / this.maxHp) * 0.5; break;
+              case 'combo_master': finalDamage *= 1 + (this.comboCount - 1) * 0.05; break;
+              case 'fire_breath': if (this.state === STATES.SPECIAL) finalDamage *= 1.5; break;
+              case 'heavy_hits': finalKb *= 1.5; break;
+              case 'guard_break': armorBreak = true; break;
+              case 'breathing': if (this.hp / this.maxHp < 0.5) finalDamage *= 1.3; break;
+            }
+          }
+
           this.activeHit = {
             hitbox, damage: finalDamage, kb: finalKb, hitstun, isCrit,
-            isCounter: isCounter,
+            isCounter: isCounter, armorBreak,
           };
           // Allow cancel after hit connects (combo window)
           this.canCancel = true;
@@ -572,7 +591,40 @@ export default class Fighter {
     }
 
     // Calculate actual damage
-    const reduced = Math.max(1, (damage - this.defense * 0.2) * juggleMult);
+    let reduced = Math.max(1, (damage - this.defense * 0.2) * juggleMult);
+
+    // Execute passive: attacker deals bonus damage to low-HP targets
+    if (attacker && attacker.passive && attacker.passive.id === 'execute' && this.hp / this.maxHp < 0.3) {
+      reduced *= 1.3;
+    }
+
+    // Apply defensive passive modifiers
+    if (this.passive) {
+      switch (this.passive.id) {
+        case 'damage_reduction': reduced *= 0.85; break;
+        case 'dodge_chance': if (Math.random() < 0.1) return 0;  break;
+        case 'super_armor': if (knockback < 5) knockback = 0; break;
+        case 'armor_up':
+          this._armorStacks = Math.min(5, (this._armorStacks || 0) + 1);
+          reduced *= (1 - this._armorStacks * 0.05);
+          break;
+        case 'thorns': if (attacker) attacker.hp -= reduced * 0.1; break;
+        case 'dimension_shift': if (Math.random() < 0.2) return 0;  break;
+        case 'auto_dodge': if (this.hp / this.maxHp < 0.2 && Math.random() < 0.4) return 0;  break;
+        case 'breathing': if (this.hp / this.maxHp < 0.5) { reduced *= 0.85; } break;
+      }
+    }
+
+    // Apply death mark (stacking vulnerability from attacker)
+    if (this._deathMark > 0) {
+      reduced *= (1 + this._deathMark);
+    }
+
+    // Apply weaken stacks (reduced outgoing damage is on attacker, but weaken on target = take more)
+    if (this._weakenStacks > 0) {
+      reduced *= 1 + this._weakenStacks * 0.04;
+    }
+
     this.hp -= reduced;
 
     // Knockback
@@ -649,6 +701,42 @@ export default class Fighter {
     return reduced;
   }
 
+  // ── POST-HIT PASSIVE ──
+
+  _applyPostHitPassive(damage, target) {
+    if (!this.passive) return;
+    switch (this.passive.id) {
+      case 'lifesteal':
+        this.hp = Math.min(this.maxHp, this.hp + damage * 0.08);
+        break;
+      case 'poison_on_hit':
+        if (!target._poisonTimer) target._poisonTimer = 0;
+        target._poisonTimer = 3000;
+        target._poisonDps = 2;
+        break;
+      case 'slow_on_hit':
+        target._slowTimer = 2000;
+        target._originalSpeed = target._originalSpeed || target.speed;
+        target.speed = target._originalSpeed * 0.9;
+        break;
+      case 'stun_chance':
+        if (Math.random() < 0.15) { target.hitstun = Math.max(target.hitstun, 500); }
+        break;
+      case 'energy_on_hit':
+        this.energy = Math.min(this.maxEnergy, this.energy + 5);
+        break;
+      case 'weaken':
+        target._weakenStacks = Math.min(5, (target._weakenStacks || 0) + 1);
+        break;
+      case 'death_mark':
+        target._deathMark = (target._deathMark || 0) + 0.02;
+        break;
+      case 'execute':
+        // Execute bonus already applied via _executePassive flag at damage calc time
+        break;
+    }
+  }
+
   // ── UPDATE ──
 
   update(dt) {
@@ -696,7 +784,7 @@ export default class Fighter {
 
     // ── CHARGE SYSTEM ──
     if (this.isCharging) {
-      this.chargeTime += dt;
+      this.chargeTime += dt * (this._chargeSpeedMult || 1);
       // Update charge level for visuals
       if (this.chargeTime >= 1000) {
         this.chargeLevel = 3;
@@ -715,6 +803,51 @@ export default class Fighter {
     // Energy regen
     if (this.state !== STATES.ATTACK && this.state !== STATES.SPECIAL && this.state !== STATES.CHARGE) {
       this.energy = Math.min(this.maxEnergy, this.energy + this.energyRegen * dtSec);
+    }
+
+    // ── PASSIVE TIMERS ──
+    if (this._poisonTimer > 0) {
+      this._poisonTimer -= dt;
+      this.hp -= (this._poisonDps || 2) * dtSec;
+      if (this.hp <= 0) this.hp = 1; // Poison can't kill
+    }
+    if (this._slowTimer > 0) {
+      this._slowTimer -= dt;
+      if (this._slowTimer <= 0 && this._originalSpeed) {
+        this.speed = this._originalSpeed;
+      }
+    }
+
+    // ── PASSIVE STAT BOOSTS ──
+    if (this.passive) {
+      if (this.passive.id === 'speed_boost') {
+        this._baseSpeed = this._baseSpeed || this.speed;
+        this.speed = this._baseSpeed * 1.2;
+      }
+      if (this.passive.id === 'crit_boost') this.critChance = Math.max(this.critChance, 0.2);
+      if (this.passive.id === 'attack_speed') this.fireRateMult = 1.15;
+      if (this.passive.id === 'energy_boost') {
+        this._baseEnergyRegen = this._baseEnergyRegen || this.energyRegen;
+        this.energyRegen = this._baseEnergyRegen * 1.5;
+      }
+      if (this.passive.id === 'heal_aura') this.hp = Math.min(this.maxHp, this.hp + 2 * dtSec);
+      if (this.passive.id === 'charge_faster') this._chargeSpeedMult = 1.5;
+    }
+
+    // ── REVIVE PASSIVES ──
+    if (this.passive && this.hp <= 0 && this.state !== STATES.DEAD) {
+      if (this.passive.id === 'revive' && !this._revived) {
+        this._revived = true;
+        this.hp = this.maxHp * 0.3;
+        this.invulnFrames = 1000;
+        this._soundCallback?.('special');
+      }
+      if (this.passive.id === 'immortal' && (this._reviveCount || 0) < 2) {
+        this._reviveCount = (this._reviveCount || 0) + 1;
+        this.hp = this.maxHp * 0.25;
+        this.invulnFrames = 1000;
+        this._soundCallback?.('special');
+      }
     }
 
     // Apply velocity (knockback/dodge)
@@ -803,6 +936,19 @@ export default class Fighter {
     this.airY = 0;
     this.juggled = false;
     this.juggleHits = 0;
+    // Passive state resets
+    this._poisonTimer = 0;
+    this._poisonDps = 0;
+    this._slowTimer = 0;
+    this._armorStacks = 0;
+    this._weakenStacks = 0;
+    this._deathMark = 0;
+    this._revived = false;
+    this._reviveCount = 0;
+    this._chargeSpeedMult = 1;
+    if (this._originalSpeed) {
+      this.speed = this._originalSpeed;
+    }
   }
 
   // Set sound callback
