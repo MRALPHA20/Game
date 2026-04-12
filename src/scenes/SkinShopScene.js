@@ -206,7 +206,7 @@ export default class SkinShopScene {
       ctx.fill();
 
       r.drawSkeleton(this.previewSkeleton, previewX, previewY, 1,
-        skin.color, skin.weaponGlow, skin.bodyScale);
+        skin.color, skin.weaponGlow, skin.bodyScale, skin.features || {});
 
       // Stats
       const stats = applySkinStats(skin);

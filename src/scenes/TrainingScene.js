@@ -531,6 +531,7 @@ export default class TrainingScene {
     r.drawSkeleton(
       fighter.skeleton, rx, ry,
       fighter.facing, fighter.color, fighter.weaponGlow, fighter.bodyScale,
+      fighter.features || {},
     );
 
     // Airborne shadow

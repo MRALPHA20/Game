@@ -816,6 +816,7 @@ export default class VersusScene {
       fighter.color,
       fighter.weaponGlow,
       fighter.bodyScale,
+      fighter.features || {},
     );
   }
 
