@@ -328,8 +328,8 @@ export default class Renderer {
     const time = Date.now();
     // Accent color — used for all visible outlines/edges on features
     const accent = features.markings || features.auraColor || weaponGlow || '#ff4400';
-    // Body fill — use a darkened tint of the accent so characters have VISIBLE COLOR
-    const bodyFill = this._tintColor(accent, 0.3); // 30% of accent color as body fill
+    // Body fill — use accent color at visible intensity so characters have REAL COLOR
+    const bodyFill = this._tintColor(accent, 0.55); // 55% of accent = clearly colored, not black
 
     ctx.save();
     ctx.translate(x, y);
@@ -390,12 +390,12 @@ export default class Renderer {
   // ── Body outline glow — colored edge around the entire silhouette ──
   _drawBodyOutline(ctx, j, s, accent, bodyType) {
     const shoulderMult = bodyType === 'bulky' ? 1.5 : bodyType === 'slim' ? 0.7 : bodyType === 'armored' ? 1.3 : 1;
-    const lw = bodyType === 'bulky' ? 2.5 : bodyType === 'slim' ? 1.5 : 2;
+    const lw = bodyType === 'bulky' ? 3.5 : bodyType === 'slim' ? 2 : 2.5;
 
     ctx.save();
     ctx.strokeStyle = accent;
     ctx.lineWidth = lw * s;
-    ctx.globalAlpha = 0.35;
+    ctx.globalAlpha = 0.6;
     ctx.shadowColor = accent;
     ctx.shadowBlur = 8 * s;
     ctx.lineCap = 'round';
@@ -436,7 +436,7 @@ export default class Renderer {
   _drawShadowBody(ctx, j, s, color, bodyType = 'normal') {
     ctx.fillStyle = color;
     ctx.strokeStyle = color;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 3;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
@@ -1693,8 +1693,8 @@ export default class Renderer {
     r = Math.floor(r * intensity);
     g = Math.floor(g * intensity);
     b = Math.floor(b * intensity);
-    // Ensure minimum visibility
-    const minBright = 15;
+    // Ensure minimum visibility — characters must NOT look black
+    const minBright = 40;
     r = Math.max(minBright, r);
     g = Math.max(minBright, g);
     b = Math.max(minBright, b);
