@@ -1,0 +1,964 @@
+// ── Versus Scene — Local 2-Player Combat ────────────────────────
+
+import Fighter, { STATES } from '../fighter/Fighter.js';
+import Weather from '../core/Weather.js';
+import { Rect } from '../types/game.js';
+
+// ── Character roster for selection ──
+const W_NONE = null;
+const W_SHORT = { length: 22, width: 2 };
+const W_KATANA = { length: 40, width: 2.5 };
+const W_LONG = { length: 45, width: 3 };
+const W_GREAT = { length: 52, width: 3.5 };
+const W_STAFF = { length: 55, width: 2 };
+
+const ROSTER = [
+  {
+    name: 'Shadow Ronin',
+    weaponType: 'sword', weapon: W_KATANA, weaponGlow: '#00ccff',
+    eyeColor: '#00ccff', color: '#0a0a0a',
+    maxHp: 120, attack: 12, defense: 5, speed: 140, critChance: 0.08,
+  },
+  {
+    name: 'Master Takeshi',
+    weaponType: 'sword', weapon: W_LONG, weaponGlow: '#aabbcc',
+    eyeColor: '#ffaa00', color: '#0a0a0a',
+    maxHp: 140, attack: 14, defense: 7, speed: 130, critChance: 0.06,
+    bodyScale: 1.1,
+  },
+  {
+    name: 'Bandit King Ryu',
+    weaponType: 'sword', weapon: W_LONG, weaponGlow: '#44ff44',
+    eyeColor: '#00ff44', color: '#060a04',
+    maxHp: 130, attack: 16, defense: 6, speed: 145, critChance: 0.07,
+    bodyScale: 1.1,
+  },
+  {
+    name: 'Phantom Sai',
+    weaponType: 'sword', weapon: W_KATANA, weaponGlow: '#9955ff',
+    eyeColor: '#cc66ff', color: '#0a0515',
+    maxHp: 100, attack: 18, defense: 3, speed: 175, critChance: 0.12,
+  },
+  {
+    name: 'Tetsu the Wall',
+    weaponType: 'fists', weapon: W_NONE, weaponGlow: null,
+    eyeColor: '#aaaacc', color: '#101015',
+    maxHp: 180, attack: 10, defense: 14, speed: 90, critChance: 0.03,
+    bodyScale: 1.2,
+  },
+  {
+    name: 'Ember Assassin',
+    weaponType: 'sword', weapon: W_SHORT, weaponGlow: '#ff4400',
+    eyeColor: '#ff2200', color: '#150500',
+    maxHp: 105, attack: 20, defense: 4, speed: 185, critChance: 0.10,
+  },
+  {
+    name: 'Frost Paladin',
+    weaponType: 'sword', weapon: W_GREAT, weaponGlow: '#3399ff',
+    eyeColor: '#2277ff', color: '#060815',
+    maxHp: 160, attack: 16, defense: 12, speed: 110, critChance: 0.05,
+    bodyScale: 1.15,
+  },
+  {
+    name: 'Demoness Lilith',
+    weaponType: 'sword', weapon: W_SHORT, weaponGlow: '#ff0088',
+    eyeColor: '#ff00aa', color: '#10050a',
+    maxHp: 110, attack: 22, defense: 5, speed: 170, critChance: 0.11,
+  },
+  {
+    name: 'Monk Genjo',
+    weaponType: 'spear', weapon: W_STAFF, weaponGlow: '#ccaa55',
+    eyeColor: '#ffcc44', color: '#12100a',
+    maxHp: 135, attack: 11, defense: 9, speed: 120, critChance: 0.04,
+  },
+  {
+    name: 'Lord of Shadows',
+    weaponType: 'sword', weapon: W_GREAT, weaponGlow: '#ff0044',
+    eyeColor: '#ff0000', color: '#050005',
+    maxHp: 170, attack: 24, defense: 10, speed: 155, critChance: 0.09,
+    bodyScale: 1.3,
+  },
+];
+
+export default class VersusScene {
+  game: any;
+  phase: 'charSelect' | 'intro' | 'fight' | 'roundEnd' | 'result';
+  timer: number;
+  p1Cursor: number;
+  p2Cursor: number;
+  p1Locked: boolean;
+  p2Locked: boolean;
+  p1Skills: string[];
+  p2Skills: string[];
+  floatingText: any[];
+  player1: Fighter | null;
+  player2: Fighter | null;
+  round: number;
+  maxRounds: number;
+  p1RoundWins: number;
+  p2RoundWins: number;
+  roundTime: number;
+  p1Combo: number;
+  p1MaxCombo: number;
+  p1ComboDisplay: number;
+  p1ComboTimer: number;
+  p1TotalDamage: number;
+  p2Combo: number;
+  p2MaxCombo: number;
+  p2ComboDisplay: number;
+  p2ComboTimer: number;
+  p2TotalDamage: number;
+  hitFreeze: number;
+  screenShake: { x: number; y: number; intensity: number };
+  screenFlash: { color: string; alpha: number };
+  winner: number;
+  resultTimer: number;
+  fightAnnounce: number;
+  weather: Weather;
+
+  constructor(game: any) {
+    this.game = game;
+
+    // Phase: 'charSelect', 'intro', 'fight', 'roundEnd', 'result'
+    this.phase = 'charSelect';
+    this.timer = 0;
+
+    // Character select state
+    this.p1Cursor = 0;
+    this.p2Cursor = 1;
+    this.p1Locked = false;
+    this.p2Locked = false;
+    this.p1Skills = ['dashStrike', 'spinKick', 'shadowWave'];
+    this.p2Skills = ['dashStrike', 'spinKick', 'shadowWave'];
+    this.floatingText = [];
+
+    // Fight state (initialized after char select)
+    this.player1 = null;
+    this.player2 = null;
+    this.round = 1;
+    this.maxRounds = 3;
+    this.p1RoundWins = 0;
+    this.p2RoundWins = 0;
+    this.roundTime = 0;
+
+    // Combo tracking per player
+    this.p1Combo = 0;
+    this.p1MaxCombo = 0;
+    this.p1ComboDisplay = 0;
+    this.p1ComboTimer = 0;
+    this.p1TotalDamage = 0;
+
+    this.p2Combo = 0;
+    this.p2MaxCombo = 0;
+    this.p2ComboDisplay = 0;
+    this.p2ComboTimer = 0;
+    this.p2TotalDamage = 0;
+
+    // Effects
+    this.hitFreeze = 0;
+    this.screenShake = { x: 0, y: 0, intensity: 0 };
+    this.screenFlash = { color: '#fff', alpha: 0 };
+
+    // Result
+    this.winner = 0; // 1 or 2
+    this.resultTimer = 0;
+
+    // Fight announcement
+    this.fightAnnounce = 0; // countdown timer for "FIGHT!" text
+    
+    this.weather = new Weather(game.renderer);
+    this.weather.setWeather('dojo');
+  }
+
+  // ── CREATE FIGHTERS FROM ROSTER ──
+
+  _createFighters() {
+    const cfg1 = ROSTER[this.p1Cursor];
+    const cfg2 = ROSTER[this.p2Cursor];
+
+    this.player1 = new Fighter({
+      name: cfg1.name,
+      isPlayer: true,
+      facing: 1,
+      x: -120,
+      maxHp: cfg1.maxHp,
+      maxEnergy: 100,
+      attack: cfg1.attack,
+      defense: cfg1.defense,
+      speed: cfg1.speed,
+      critChance: cfg1.critChance,
+      energyRegen: 8,
+      weaponType: cfg1.weaponType,
+      weapon: cfg1.weapon,
+      weaponGlow: cfg1.weaponGlow,
+      eyeColor: cfg1.eyeColor,
+      color: cfg1.color,
+      bodyScale: cfg1.bodyScale || 1,
+      specials: this.p1Skills,
+    });
+
+    this.player2 = new Fighter({
+      name: cfg2.name,
+      isPlayer: false,
+      facing: -1,
+      x: 120,
+      maxHp: cfg2.maxHp,
+      maxEnergy: 100,
+      attack: cfg2.attack,
+      defense: cfg2.defense,
+      speed: cfg2.speed,
+      critChance: cfg2.critChance,
+      energyRegen: 8,
+      weaponType: cfg2.weaponType,
+      weapon: cfg2.weapon,
+      weaponGlow: cfg2.weaponGlow,
+      eyeColor: cfg2.eyeColor,
+      color: cfg2.color,
+      bodyScale: cfg2.bodyScale || 1,
+      specials: this.p2Skills,
+    });
+
+    // Sound callbacks
+    const audio = this.game.audio;
+    this.player1!.onSound((s: string) => audio.play(s));
+    this.player2!.onSound((s: string) => audio.play(s));
+  }
+
+  // ── MAIN UPDATE ──
+
+  update(dt: number) {
+    const r = this.game.renderer;
+    const input = this.game.input;
+
+    // Hit freeze (slow-mo on hit)
+    if (this.hitFreeze > 0) {
+      this.hitFreeze -= dt;
+      dt *= 0.1;
+    }
+
+    this.timer += dt;
+    if (this.phase === 'fight' || this.phase === 'intro' || this.phase === 'roundEnd') {
+        this.weather.update(dt, [this.player1!, this.player2!]);
+    }
+
+    for (let i = this.floatingText.length - 1; i >= 0; i--) {
+        const ft = this.floatingText[i];
+        ft.y -= 40 * (dt / 1000);
+        ft.life -= dt;
+        if (ft.life <= 0) this.floatingText.splice(i, 1);
+    }
+
+    // Global escape — quit to menu from any phase
+    if (input.isKeyJustPressed('Escape')) {
+      this.game.changeScene('menu');
+      return;
+    }
+
+    switch (this.phase) {
+      case 'charSelect': this._updateCharSelect(dt, input, r); break;
+      case 'intro':      this._updateIntro(dt, r); break;
+      case 'fight':      this._updateFight(dt, input, r); break;
+      case 'roundEnd':   this._updateRoundEnd(dt, r); break;
+      case 'result':     this._updateResult(dt, input, r); break;
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // CHARACTER SELECT
+  // ══════════════════════════════════════════════════════════════
+
+  _updateCharSelect(dt: any, input: any, r: any) {
+    const W = r.W, H = r.H;
+
+    // P1 controls (WASD)
+    if (!this.p1Locked) {
+      if (input.isKeyJustPressed('KeyW')) this.p1Cursor = Math.max(0, this.p1Cursor - 2);
+      if (input.isKeyJustPressed('KeyS')) this.p1Cursor = Math.min(ROSTER.length - 1, this.p1Cursor + 2);
+      if (input.isKeyJustPressed('KeyA')) this.p1Cursor = Math.max(0, this.p1Cursor - 1);
+      if (input.isKeyJustPressed('KeyD')) this.p1Cursor = Math.min(ROSTER.length - 1, this.p1Cursor + 1);
+      if (input.isKeyJustPressed('KeyF') || input.isKeyJustPressed('KeyG')) {
+        this.p1Locked = true;
+        this.game.audio.play('menuSelect');
+      }
+    } else if (input.isKeyJustPressed('KeyR')) {
+      this.p1Locked = false;
+    }
+
+    // P2 controls (Arrows)
+    if (!this.p2Locked) {
+      if (input.isKeyJustPressed('ArrowUp')) this.p2Cursor = Math.max(0, this.p2Cursor - 2);
+      if (input.isKeyJustPressed('ArrowDown')) this.p2Cursor = Math.min(ROSTER.length - 1, this.p2Cursor + 2);
+      if (input.isKeyJustPressed('ArrowLeft')) this.p2Cursor = Math.max(0, this.p2Cursor - 1);
+      if (input.isKeyJustPressed('ArrowRight')) this.p2Cursor = Math.min(ROSTER.length - 1, this.p2Cursor + 1);
+      if (input.isKeyJustPressed('KeyJ') || input.isKeyJustPressed('KeyK')) {
+        this.p2Locked = true;
+        this.game.audio.play('menuSelect');
+      }
+    } else if (input.isKeyJustPressed('KeyI')) {
+      this.p2Locked = false;
+    }
+
+    // Both locked? Start fight
+    if (this.p1Locked && this.p2Locked) {
+      this._createFighters();
+      this.phase = 'intro';
+      this.timer = 0;
+      return;
+    }
+
+    // Back to menu
+    if (input.isKeyJustPressed('Escape')) {
+      this.game.changeScene('menu');
+      return;
+    }
+
+    // ── DRAW CHARACTER SELECT ──
+    r.drawFightBackground('dojo', this.timer);
+    r.drawVignette();
+
+    // Darken overlay
+    r.drawRect(0, 0, W, H, 'rgba(0,0,0,0.55)');
+
+    // Title
+    r.drawText('SELECT FIGHTER', W / 2, H * 0.07, {
+      size: 28, color: '#ff6600', style: 'bold', font: 'monospace',
+      shadow: '#ff4400', shadowBlur: 15,
+    });
+
+    // Player labels
+    r.drawText('P1 — WASD + F to lock', W * 0.25, H * 0.14, {
+      size: 11, color: '#00ccff', font: 'monospace',
+    });
+    r.drawText('P2 — Arrows + J to lock', W * 0.75, H * 0.14, {
+      size: 11, color: '#ff4444', font: 'monospace',
+    });
+
+    // Grid: 2 columns x 5 rows
+    const cols = 2;
+    const cellW = Math.min(160, W * 0.18);
+    const cellH = 38;
+    const gridW = cols * (cellW + 10);
+    const startX = W / 2 - gridW / 2;
+    const startY = H * 0.20;
+    const gap = 6;
+
+    ROSTER.forEach((ch, i) => {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const cx = startX + col * (cellW + gap);
+      const cy = startY + row * (cellH + gap);
+
+      // Cell background
+      let bg = 'rgba(20,15,10,0.7)';
+      let border = '#443322';
+
+      const isP1 = (i === this.p1Cursor);
+      const isP2 = (i === this.p2Cursor);
+
+      if (isP1 && isP2) {
+        border = '#ffcc00';
+        bg = 'rgba(60,50,10,0.7)';
+      } else if (isP1) {
+        border = this.p1Locked ? '#00ffff' : '#0088cc';
+        bg = this.p1Locked ? 'rgba(0,40,60,0.7)' : 'rgba(0,20,40,0.7)';
+      } else if (isP2) {
+        border = this.p2Locked ? '#ff4444' : '#cc3333';
+        bg = this.p2Locked ? 'rgba(60,10,10,0.7)' : 'rgba(40,10,10,0.7)';
+      }
+
+      r.drawRoundRect(cx, cy, cellW, cellH, 4, bg, border, 0.9);
+
+      // Name
+      r.drawText(ch.name, cx + cellW / 2, cy + 12, {
+        size: 11, color: '#fff', style: 'bold', font: 'monospace',
+      });
+
+      // Stats line
+      const statsText = `HP:${ch.maxHp} ATK:${ch.attack} DEF:${ch.defense} SPD:${ch.speed}`;
+      r.drawText(statsText, cx + cellW / 2, cy + 28, {
+        size: 8, color: '#887766', font: 'monospace',
+      });
+
+      // Player cursors
+      if (isP1) {
+        r.drawText('P1', cx + 12, cy + cellH / 2, {
+          size: 9, color: '#00ccff', style: 'bold', font: 'monospace',
+        });
+      }
+      if (isP2) {
+        r.drawText('P2', cx + cellW - 12, cy + cellH / 2, {
+          size: 9, color: '#ff4444', style: 'bold', font: 'monospace',
+        });
+      }
+    });
+
+    // Lock status
+    const statusY = startY + Math.ceil(ROSTER.length / cols) * (cellH + gap) + 15;
+    if (this.p1Locked) {
+      r.drawText('P1 READY!', W * 0.25, statusY, {
+        size: 16, color: '#00ffff', style: 'bold', font: 'monospace',
+        shadow: '#0088cc', shadowBlur: 10,
+      });
+    }
+    if (this.p2Locked) {
+      r.drawText('P2 READY!', W * 0.75, statusY, {
+        size: 16, color: '#ff4444', style: 'bold', font: 'monospace',
+        shadow: '#cc0000', shadowBlur: 10,
+      });
+    }
+
+    // Hint
+    r.drawText('R / I to unlock  |  ESC to go back', W / 2, H - 20, {
+      size: 10, color: '#554433', font: 'monospace',
+    });
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // INTRO
+  // ══════════════════════════════════════════════════════════════
+
+  _updateIntro(dt: any, r: any) {
+    const W = r.W, H = r.H;
+
+    // Update fighter animations during intro
+    this.player1!.update(dt);
+    this.player2!.update(dt);
+
+    this._drawArena(r);
+
+    // Overlay text
+    const introAlpha = Math.min(1, this.timer / 500);
+
+    r.drawText('VS', W / 2, H * 0.3, {
+      size: 40, color: '#ff4400', style: 'bold', alpha: introAlpha,
+      shadow: '#ff0000', shadowBlur: 20,
+    });
+    r.drawText(this.player1!.name, W * 0.25, H * 0.5, {
+      size: 18, color: '#00ccff', style: 'bold', alpha: introAlpha, font: 'monospace',
+    });
+    r.drawText(this.player2!.name, W * 0.75, H * 0.5, {
+      size: 18, color: '#ff4444', style: 'bold', alpha: introAlpha, font: 'monospace',
+    });
+    r.drawText(`Round ${this.round} of ${this.maxRounds}`, W / 2, H * 0.6, {
+      size: 14, color: '#886644', alpha: introAlpha, font: 'monospace',
+    });
+    r.drawText('Best of 3', W / 2, H * 0.66, {
+      size: 11, color: '#665544', alpha: introAlpha, font: 'monospace',
+    });
+
+    if (this.timer > 2000) {
+      this.phase = 'fight';
+      this.timer = 0;
+      this.fightAnnounce = 1000; // Show "FIGHT!" for 1 second
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // FIGHT
+  // ══════════════════════════════════════════════════════════════
+
+  _updateFight(dt: any, input: any, r: any) {
+    this.roundTime += dt;
+
+    // Fight announcement timer
+    if (this.fightAnnounce > 0) {
+      this.fightAnnounce -= dt;
+    }
+
+    // Player 1 input (WASD + F/G/H/R/T)
+    this._handleP1Input(dt, input);
+
+    // Player 2 input (Arrows + J/K/L/I/O)
+    this._handleP2Input(dt, input);
+
+    // Update fighters
+    this.player1!.update(dt);
+    this.player2!.update(dt);
+
+    // Face each other
+    this.player1!.facing = this.player1!.x < this.player2!.x ? 1 : -1;
+    this.player2!.facing = this.player2!.x < this.player1!.x ? 1 : -1;
+
+    // Clamp positions
+    const arenaHalf = 250;
+    this.player1!.x = Math.max(-arenaHalf, Math.min(arenaHalf, this.player1!.x));
+    this.player2!.x = Math.max(-arenaHalf, Math.min(arenaHalf, this.player2!.x));
+
+    // Push apart if overlapping
+    const dist = Math.abs(this.player1!.x - this.player2!.x);
+    if (dist < 30) {
+      const push = (30 - dist) / 2;
+      if (this.player1!.x < this.player2!.x) {
+        this.player1!.x -= push;
+        this.player2!.x += push;
+      } else {
+        this.player1!.x += push;
+        this.player2!.x -= push;
+      }
+    }
+
+    // Hit detection
+    this._checkHits();
+
+    // Combo display timers
+    if (this.p1ComboTimer > 0) {
+      this.p1ComboTimer -= dt;
+      if (this.p1ComboTimer <= 0) this.p1ComboDisplay = 0;
+    }
+    if (this.p2ComboTimer > 0) {
+      this.p2ComboTimer -= dt;
+      if (this.p2ComboTimer <= 0) this.p2ComboDisplay = 0;
+    }
+
+    // Screen shake decay
+    this.screenShake.intensity *= 0.9;
+    this.screenFlash.alpha *= 0.92;
+
+    // Check for round end
+    if (this.player1!.hp <= 0 || this.player2!.hp <= 0) {
+      this._endRound();
+    }
+
+    // Draw
+    this._drawArena(r);
+
+    // Fight announcement overlay
+    if (this.fightAnnounce > 0) {
+      const fAlpha = Math.min(1, this.fightAnnounce / 300);
+      const fScale = 30 + (1 - this.fightAnnounce / 1000) * 10;
+      r.drawText('FIGHT!', r.W / 2, r.H * 0.35, {
+        size: fScale, color: '#ffcc00', style: 'bold', alpha: fAlpha,
+        shadow: '#ff6600', shadowBlur: 25, font: 'monospace',
+      });
+    }
+  }
+
+  _handleP1Input(dt: any, input: any) {
+    const p = this.player1!;
+    if (p.state === 'dead') return;
+    const canAct = p.canAct();
+
+    if (canAct) {
+      if (input.consumeBuffer('KeyW')) p.jump();
+      if (input.consumeBuffer('KeyF')) p.attackLight();
+      if (input.consumeBuffer('KeyG')) p.attackHeavy();
+      if (input.consumeBuffer('KeyH')) p.attackKick();
+      if (input.consumeBuffer('Digit1')) p.useSpecial(0);
+      if (input.consumeBuffer('Digit2')) p.useSpecial(1);
+      if (input.consumeBuffer('Digit3')) p.useSpecial(2);
+      if (input.consumeBuffer('KeyT')) p.dodge(input.isKeyDown('KeyD') ? 'forward' : 'back');
+    }
+
+    let moving = false;
+    if (input.isKeyDown('KeyD')) { if (p.facing === 1) p.moveForward(dt); else p.moveBackward(dt); moving = true; }
+    else if (input.isKeyDown('KeyA')) { if (p.facing === -1) p.moveForward(dt); else p.moveBackward(dt); moving = true; }
+    if (!moving && (p.state === STATES.WALK_F || p.state === STATES.WALK_B)) p.stopMoving();
+
+    if (input.isKeyDown('KeyR')) { if (p.canAct() && !p.isBlocking) p.block(); }
+  }
+
+  _handleP2Input(dt: any, input: any) {
+    const p = this.player2!;
+    if (p.state === 'dead') return;
+    const canAct = p.canAct();
+
+    if (canAct) {
+      if (input.consumeBuffer('ArrowUp')) p.jump();
+      if (input.consumeBuffer('KeyJ')) p.attackLight();
+      if (input.consumeBuffer('KeyK')) p.attackHeavy();
+      if (input.consumeBuffer('KeyL')) p.attackKick();
+      if (input.consumeBuffer('Numpad1')) p.useSpecial(0);
+      if (input.consumeBuffer('Numpad2')) p.useSpecial(1);
+      if (input.consumeBuffer('Numpad3')) p.useSpecial(2);
+      if (input.consumeBuffer('KeyO')) p.dodge(input.isKeyDown('ArrowRight') ? 'forward' : 'back');
+    }
+
+    let moving = false;
+    if (input.isKeyDown('ArrowRight')) { if (p.facing === 1) p.moveForward(dt); else p.moveBackward(dt); moving = true; }
+    else if (input.isKeyDown('ArrowLeft')) { if (p.facing === -1) p.moveForward(dt); else p.moveBackward(dt); moving = true; }
+    if (!moving && (p.state === STATES.WALK_F || p.state === STATES.WALK_B)) p.stopMoving();
+
+    if (input.isKeyDown('KeyI')) { if (p.canAct() && !p.isBlocking) p.block(); }
+  }
+
+  // ── HIT DETECTION ──
+
+  _checkHits() {
+    // P1 hits P2
+    if ((this.player1! as any).activeHit && !(this.player1! as any).hitThisSwing) {
+      const hit = (this.player1! as any).activeHit;
+      const hb = hit.hitbox;
+      const px = this.player1!.x + hb.x * this.player1!.facing;
+      const py = hb.y;
+      const ex = this.player2!.x;
+      const ey = 0;
+
+      if (Math.abs(px - ex) < hb.w && Math.abs(py - ey) < hb.h + 20) {
+        const dmg = this.player2!.takeDamage(hit.damage, hit.kb, hit.hitstun, hit.isCrit, this.player1);
+        (this.player1! as any).hitThisSwing = true;
+        (this.player1! as any).activeHit = null;
+
+        const screenX = this.game.renderer.W/2 + this.player2!.x*this.game.renderer.scale;
+        const screenY = this.game.renderer.groundY - 80*this.game.renderer.scale;
+
+        if ((this.player2! as any).justPerfectDodged) {
+            (this.player2! as any).justPerfectDodged = false;
+            this.screenFlash = { color: '#ff00ff', alpha: 0.3 };
+            this.floatingText.push({ x: screenX, y: screenY, text: 'PERFECT DODGE!', color: '#ff00ff', size: 24, life: 1000 });
+            this.game.audio.play('dodge');
+        } else if (this.player2!.isBlocking && (this.player2! as any).parryWindow > 0) {
+            this.floatingText.push({ x: screenX, y: screenY, text: 'PARRY!', color: '#00ffff', size: 24, life: 1000 });
+        } else if (this.player2!.isBlocking) {
+            this.floatingText.push({ x: screenX, y: screenY, text: 'BLOCK', color: '#aaaaaa', size: 16, life: 1000 });
+        } else if (dmg > 0) {
+            this.p1TotalDamage += dmg;
+            this.p1Combo++;
+            this.p1ComboDisplay = this.p1Combo;
+            this.p1ComboTimer = 1500;
+            if (this.p1Combo > this.p1MaxCombo) this.p1MaxCombo = this.p1Combo;
+
+            // Effects
+            this.hitFreeze = hit.kb >= 10 ? 80 : 40;
+            this.screenShake.intensity = Math.min(8, hit.kb * 0.5);
+            if (hit.isCrit) this.screenFlash = { color: '#ffff00', alpha: 0.3 };
+            const color = hit.isCrit ? '#ff0000' : '#ffffff';
+            this.floatingText.push({ x: screenX, y: screenY, text: Math.floor(dmg).toString() + (hit.isCrit ? '!' : ''), color, size: hit.isCrit ? 26 : 20, life: 1000 });
+        }
+      }
+    }
+
+    // P2 hits P1
+    if ((this.player2! as any).activeHit && !(this.player2! as any).hitThisSwing) {
+      const hit = (this.player2! as any).activeHit;
+      const hb = hit.hitbox;
+      const ex = this.player2!.x + hb.x * this.player2!.facing;
+      const ey = hb.y;
+      const px = this.player1!.x;
+      const py = 0;
+
+      if (Math.abs(ex - px) < hb.w && Math.abs(ey - py) < hb.h + 20) {
+        const dmg = this.player1!.takeDamage(hit.damage, hit.kb, hit.hitstun, hit.isCrit, this.player2);
+        (this.player2! as any).hitThisSwing = true;
+        (this.player2! as any).activeHit = null;
+
+        const screenX = this.game.renderer.W/2 + this.player1!.x*this.game.renderer.scale;
+        const screenY = this.game.renderer.groundY - 80*this.game.renderer.scale;
+
+        if ((this.player1! as any).justPerfectDodged) {
+            (this.player1! as any).justPerfectDodged = false;
+            this.screenFlash = { color: '#ff00ff', alpha: 0.3 };
+            this.floatingText.push({ x: screenX, y: screenY, text: 'PERFECT DODGE!', color: '#ff00ff', size: 24, life: 1000 });
+            this.game.audio.play('dodge');
+        } else if (this.player1!.isBlocking && (this.player1! as any).parryWindow > 0) {
+            this.floatingText.push({ x: screenX, y: screenY, text: 'PARRY!', color: '#00ffff', size: 24, life: 1000 });
+        } else if (this.player1!.isBlocking) {
+            this.floatingText.push({ x: screenX, y: screenY, text: 'BLOCK', color: '#aaaaaa', size: 16, life: 1000 });
+        } else if (dmg > 0) {
+            this.p2TotalDamage += dmg;
+            this.p2Combo++;
+            this.p2ComboDisplay = this.p2Combo;
+            this.p2ComboTimer = 1500;
+            if (this.p2Combo > this.p2MaxCombo) this.p2MaxCombo = this.p2Combo;
+
+            // Effects
+            this.hitFreeze = hit.kb >= 10 ? 80 : 40;
+            this.screenShake.intensity = Math.min(8, hit.kb * 0.5);
+            if (hit.isCrit) this.screenFlash = { color: '#ffff00', alpha: 0.3 };
+            const color = hit.isCrit ? '#ff0000' : '#ffffff';
+            this.floatingText.push({ x: screenX, y: screenY, text: Math.floor(dmg).toString() + (hit.isCrit ? '!' : ''), color, size: hit.isCrit ? 26 : 20, life: 1000 });
+        }
+      }
+    }
+  }
+
+  // ── ROUND END ──
+
+  _endRound() {
+    const p1Won = this.player2!.hp <= 0;
+    if (p1Won) {
+      this.p1RoundWins++;
+    } else {
+      this.p2RoundWins++;
+    }
+
+    this.game.audio.play('ko');
+    this.screenFlash = { color: '#ffffff', alpha: 0.5 };
+    this.screenShake.intensity = 10;
+
+    // Reset combo counters on round end
+    this.p1Combo = 0;
+    this.p2Combo = 0;
+
+    const needed = Math.ceil(this.maxRounds / 2);
+    if (this.p1RoundWins >= needed || this.p2RoundWins >= needed) {
+      // Match over
+      this.winner = this.p1RoundWins >= needed ? 1 : 2;
+      this.phase = 'result';
+      this.timer = 0;
+      this.resultTimer = 0;
+      this.game.audio.play('victory');
+    } else {
+      // Next round
+      this.phase = 'roundEnd';
+      this.timer = 0;
+    }
+  }
+
+  _updateRoundEnd(dt: any, r: any) {
+    // Update fighters during round end (for animation)
+    this.player1!.update(dt);
+    this.player2!.update(dt);
+
+    this._drawArena(r);
+
+    const rAlpha = Math.min(1, this.timer / 300);
+    const lastRoundP1Won = this.player2!.hp <= 0;
+    const text = lastRoundP1Won ? 'P1 WINS ROUND!' : 'P2 WINS ROUND!';
+    const color = lastRoundP1Won ? '#00ccff' : '#ff4444';
+
+    r.drawText(text, r.W / 2, r.H * 0.35, {
+      size: 28, color: color, style: 'bold', alpha: rAlpha,
+      shadow: '#000', shadowBlur: 10, font: 'monospace',
+    });
+
+    if (this.timer > 2000) {
+      this.round++;
+      this.player1!.resetForRound(-120);
+      this.player2!.resetForRound(120);
+      this.phase = 'intro';
+      this.timer = 0;
+      this.roundTime = 0;
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // RESULT
+  // ══════════════════════════════════════════════════════════════
+
+  _updateResult(dt: any, input: any, r: any) {
+    this.resultTimer += dt;
+
+    // Update fighters during result
+    this.player1!.update(dt);
+    this.player2!.update(dt);
+
+    this._drawArena(r);
+
+    const W = r.W, H = r.H;
+    const alpha = Math.min(1, this.resultTimer / 500);
+
+    // Overlay
+    r.drawRect(0, 0, W, H, 'rgba(0,0,0,0.6)', alpha);
+
+    // Winner text
+    const winColor = this.winner === 1 ? '#00ccff' : '#ff4444';
+    const winName = this.winner === 1 ? this.player1!.name : this.player2!.name;
+
+    r.drawText(`PLAYER ${this.winner} WINS!`, W / 2, H * 0.22, {
+      size: 34, color: winColor, style: 'bold', alpha,
+      shadow: this.winner === 1 ? '#0066aa' : '#cc0000', shadowBlur: 20,
+      font: 'monospace',
+    });
+    r.drawText(winName, W / 2, H * 0.32, {
+      size: 20, color: '#ffcc66', style: 'bold', alpha, font: 'monospace',
+    });
+
+    // Stats
+    const stats = [
+      `Rounds: P1 ${this.p1RoundWins} - ${this.p2RoundWins} P2`,
+      `P1 Max Combo: ${this.p1MaxCombo}  |  P2 Max Combo: ${this.p2MaxCombo}`,
+      `P1 Damage: ${Math.floor(this.p1TotalDamage)}  |  P2 Damage: ${Math.floor(this.p2TotalDamage)}`,
+    ];
+
+    stats.forEach((s, i) => {
+      r.drawText(s, W / 2, H * 0.44 + i * 24, {
+        size: 12, color: '#ccaa77', font: 'monospace', alpha,
+      });
+    });
+
+    if (this.resultTimer > 1500) {
+      r.drawText('SPACE / ENTER to rematch  |  ESC for menu', W / 2, H * 0.75, {
+        size: 12, color: '#887766', font: 'monospace',
+        alpha: 0.5 + Math.sin(this.resultTimer * 0.004) * 0.3,
+      });
+
+      if (input.isKeyJustPressed('Space') || input.isKeyJustPressed('Enter')) {
+        // Rematch with same characters
+        this._rematch();
+      }
+      if (input.isKeyJustPressed('Escape')) {
+        this.game.changeScene('menu');
+      }
+    }
+  }
+
+  _rematch() {
+    this._createFighters();
+    this.round = 1;
+    this.p1RoundWins = 0;
+    this.p2RoundWins = 0;
+    this.roundTime = 0;
+    this.p1Combo = 0;
+    this.p1MaxCombo = 0;
+    this.p1ComboDisplay = 0;
+    this.p1ComboTimer = 0;
+    this.p1TotalDamage = 0;
+    this.p2Combo = 0;
+    this.p2MaxCombo = 0;
+    this.p2ComboDisplay = 0;
+    this.p2ComboTimer = 0;
+    this.p2TotalDamage = 0;
+    this.winner = 0;
+    this.resultTimer = 0;
+    this.hitFreeze = 0;
+    this.screenShake = { x: 0, y: 0, intensity: 0 };
+    this.screenFlash = { color: '#fff', alpha: 0 };
+    this.phase = 'intro';
+    this.timer = 0;
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // DRAWING
+  // ══════════════════════════════════════════════════════════════
+
+  _drawArena(r: any) {
+    const W = r.W, H = r.H;
+
+    // Shake offset
+    if (this.screenShake.intensity > 0.1) r.drawScreenShake(this.screenShake.intensity);
+
+    // Background
+    r.drawFightBackground('dojo', this.timer);
+
+    // Draw fighters
+    this._drawFighter(r, this.player1);
+    this._drawFighter(r, this.player2);
+
+    this.weather.draw();
+
+    // Hit effects
+    this._drawHitEffects(r, this.player1);
+    this._drawHitEffects(r, this.player2);
+
+    // Vignette
+    r.drawVignette();
+
+    // Screen flash
+    if (this.screenFlash.alpha > 0.01) {
+      r.drawScreenFlash(this.screenFlash.color, this.screenFlash.alpha);
+    }
+
+    // HUD
+    this._drawHUD(r);
+  }
+
+  _drawFighter(r: any, fighter: any) {
+    const rx = fighter.getRenderX(r);
+    const ry = fighter.getRenderY(r);
+
+    // Invuln flash
+    if (fighter.invulnFrames > 0 && Math.sin(this.timer * 0.02) > 0) return;
+
+    r.drawSkeleton(
+      fighter.skeleton,
+      rx, ry,
+      fighter.facing,
+      fighter.color,
+      fighter.weaponGlow,
+      fighter.bodyScale,
+      fighter.features || {},
+    );
+  }
+
+  _drawHitEffects(r: any, fighter: any) {
+    for (const eff of fighter.hitEffects) {
+      const progress = eff.timer / eff.maxTime;
+      const rx = r.W / 2 + (fighter.x + eff.x * fighter.facing) * r.scale;
+      const ry = r.groundY + eff.y * r.scale;
+      r.drawHitSpark(rx, ry, eff.size, eff.color, progress);
+    }
+  }
+
+  _drawHUD(r: any) {
+    const W = r.W, H = r.H;
+    const barW = Math.min(200, W * 0.3);
+    const barH = 14;
+    const pad = 15;
+
+    // P1 HP (left side, blue)
+    r.drawBar(pad, pad, barW, barH, this.player1!.hp / this.player1!.maxHp, '#00aaff', 'rgba(0,0,0,0.5)', '#225577');
+    r.drawText('P1 ' + this.player1!.name, pad + barW / 2, pad + barH / 2, {
+      size: 9, color: '#fff', font: 'monospace',
+    });
+
+    // P1 energy
+    r.drawBar(pad, pad + barH + 4, barW * 0.7, 6, this.player1!.energy / this.player1!.maxEnergy, '#ffaa00', 'rgba(0,0,0,0.3)');
+
+    // P2 HP (right side, red)
+    r.drawBar(W - pad - barW, pad, barW, barH, this.player2!.hp / this.player2!.maxHp, '#ff3333', 'rgba(0,0,0,0.5)', '#772222');
+    r.drawText('P2 ' + this.player2!.name, W - pad - barW / 2, pad + barH / 2, {
+      size: 9, color: '#fff', font: 'monospace',
+    });
+
+    // P2 energy
+    r.drawBar(W - pad - barW * 0.7, pad + barH + 4, barW * 0.7, 6, this.player2!.energy / this.player2!.maxEnergy, '#ffaa00', 'rgba(0,0,0,0.3)');
+
+    // Floating text
+    this.floatingText.forEach(ft => {
+        r.drawText(ft.text, ft.x, ft.y, {
+            size: ft.size * r.scale, color: ft.color, style: 'bold italic',
+            alpha: ft.life / 1000, shadow: '#000', shadowBlur: 4
+        });
+    });
+
+    // Round indicators (center top)
+    const indicatorY = pad + 6;
+    const dotSpacing = 14;
+
+    // P1 round dots (left of center)
+    for (let i = 0; i < Math.ceil(this.maxRounds / 2); i++) {
+      const dx = W / 2 - 20 - i * dotSpacing;
+      const color = i < this.p1RoundWins ? '#00ccff' : 'rgba(255,255,255,0.2)';
+      r.drawCircle(dx, indicatorY, 4, color);
+    }
+
+    // P2 round dots (right of center)
+    for (let i = 0; i < Math.ceil(this.maxRounds / 2); i++) {
+      const dx = W / 2 + 20 + i * dotSpacing;
+      const color = i < this.p2RoundWins ? '#ff4444' : 'rgba(255,255,255,0.2)';
+      r.drawCircle(dx, indicatorY, 4, color);
+    }
+
+    // Round number center
+    r.drawText(`R${this.round}`, W / 2, indicatorY, {
+      size: 10, color: '#886644', font: 'monospace',
+    });
+
+    // P1 combo display (left side)
+    if (this.p1ComboDisplay > 1) {
+      const cAlpha = Math.min(1, this.p1ComboTimer / 500);
+      r.drawText(`${this.p1ComboDisplay} COMBO!`, W * 0.2, H * 0.22, {
+        size: Math.min(22, 14 + this.p1ComboDisplay * 2), color: '#00ccff',
+        style: 'bold', alpha: cAlpha, font: 'monospace',
+        shadow: '#0066aa', shadowBlur: 10,
+      });
+    }
+
+    // P2 combo display (right side)
+    if (this.p2ComboDisplay > 1) {
+      const cAlpha = Math.min(1, this.p2ComboTimer / 500);
+      r.drawText(`${this.p2ComboDisplay} COMBO!`, W * 0.8, H * 0.22, {
+        size: Math.min(22, 14 + this.p2ComboDisplay * 2), color: '#ff4444',
+        style: 'bold', alpha: cAlpha, font: 'monospace',
+        shadow: '#cc0000', shadowBlur: 10,
+      });
+    }
+
+    // Controls hint (bottom)
+    if (this.phase === 'fight') {
+      r.drawText('P1: WASD F/G/H R T  |  P2: Arrows J/K/L I O', W / 2, H - 12, {
+        size: 8, color: '#443322', font: 'monospace',
+      });
+    }
+  }
+}

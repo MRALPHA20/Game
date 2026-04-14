@@ -7,17 +7,30 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "test": "tsx tests/smoke.ts",
     "cap:init": "cap init 'Shadow Ronin' com.shadowronin.game --web-dir dist",
     "cap:add": "cap add android",
     "cap:sync": "cap sync",
     "cap:open": "cap open android",
     "android": "npm run build && cap sync && cap open android"
   },
-  "dependencies": {},
+  "dependencies": {
+    "@capacitor-community/admob": "^6.2.0",
+    "@capacitor/app": "^6.0.3",
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/preferences": "^6.0.4",
+    "cordova-plugin-purchase": "^13.13.1"
+  },
   "devDependencies": {
     "@capacitor/android": "^6.0.0",
     "@capacitor/cli": "^6.0.0",
     "@capacitor/core": "^6.0.0",
+    "@types/node": "^25.6.0",
+    "peerjs": "^1.5.5",
+    "pixi-filters": "^6.1.5",
+    "pixi.js": "^8.17.1",
+    "tsx": "^4.21.0",
+    "typescript": "^6.0.2",
     "vite": "^5.4.0"
   }
 }

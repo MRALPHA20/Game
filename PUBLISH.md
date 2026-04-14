@@ -2,7 +2,7 @@
 
 ## Game Overview
 Shadow Ronin is a 2D shadow-style fighting RPG with:
-- 10 chapters, 74 unique enemy fighters (including 10 bosses)
+- 15 chapters, 109 unique enemy fighters (including 15 bosses)
 - Skeletal animation system with shadow silhouette art style
 - Combo-based combat: light/heavy attacks, kicks, blocks, dodges, specials
 - Full RPG: equipment shop, skill tree, leveling, stats
@@ -41,13 +41,13 @@ npx cap open android
 **Title:** Shadow Ronin - Fighting RPG
 
 **Short Description:**
-Master the way of the sword in this shadow fighting RPG with 74 unique enemies!
+Master the way of the sword in this shadow fighting RPG with 109 unique enemies!
 
 **Full Description:**
-Shadow Ronin is an action-packed 2D fighting RPG inspired by shadow combat games. Battle through 10 chapters of increasingly powerful enemies, from humble dojo students to the Lord of Shadows himself.
+Shadow Ronin is an action-packed 2D fighting RPG inspired by shadow combat games. Battle through 15 chapters of increasingly powerful enemies, from humble dojo students to the Absolute Zero itself.
 
 Features:
-★ 74 unique enemy fighters across 10 chapters
+★ 109 unique enemy fighters across 15 chapters
 ★ Combo-based combat with light/heavy attacks, kicks, blocks, and dodges
 ★ 3 powerful special moves to unlock
 ★ Equipment shop with weapons, armor, helms, and accessories

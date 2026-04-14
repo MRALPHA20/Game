@@ -7,6 +7,9 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#1a0a00" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='28' font-size='28'>⚔</text></svg>" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <meta name="apple-mobile-web-app-title" content="Shadow Ronin" />
   <title>Shadow Ronin</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -37,6 +40,6 @@
   <div id="game-container">
     <canvas id="gameCanvas"></canvas>
   </div>
-  <script type="module" src="/src/main.js"></script>
+  <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

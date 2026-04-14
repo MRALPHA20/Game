@@ -1,0 +1,21 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="1024" height="1024" rx="160" fill="#0A0808"/>
+  <circle cx="512" cy="512" r="400" fill="url(#grad1)" opacity="0.3"/>
+  <defs>
+    <radialGradient id="grad1" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" transform="translate(512 512) rotate(90) scale(400)">
+      <stop offset="0" stop-color="#FF6600"/>
+      <stop offset="1" stop-color="#0A0808" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <!-- Shadow Ronin Silhouette -->
+  <path d="M512 250L440 350H584L512 250Z" fill="#FFFFFF"/>
+  <rect x="496" y="350" width="32" height="300" rx="4" fill="#FFFFFF"/>
+  <path d="M400 450L496 480L400 510V450Z" fill="#FFFFFF"/>
+  <path d="M624 450L528 480L624 510V450Z" fill="#FFFFFF"/>
+  <rect x="440" y="650" width="20" height="150" rx="4" fill="#FFFFFF"/>
+  <rect x="564" y="650" width="20" height="150" rx="4" fill="#FFFFFF"/>
+  <!-- Glowing Eye -->
+  <circle cx="512" cy="310" r="10" fill="#FF4400">
+    <animate attributeName="opacity" values="0.5;1;0.5" dur="2s" repeatCount="indefinite" />
+  </circle>
+</svg>

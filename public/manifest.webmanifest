@@ -1,0 +1,21 @@
+{
+  "name": "Shadow Ronin",
+  "short_name": "ShadowRonin",
+  "description": "2D shadow-style fighting RPG — 185 skins, boss rush, arena, daily rewards.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#000000",
+  "theme_color": "#1a0a00",
+  "categories": ["games", "action", "entertainment"],
+  "lang": "en",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "type": "image/svg+xml",
+      "sizes": "any",
+      "purpose": "any maskable"
+    }
+  ]
+}
