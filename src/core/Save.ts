@@ -6,7 +6,7 @@ const SAVE_KEY = 'shadow_ronin_save';
 // Save schema version. Bump this whenever the shape of DEFAULT_SAVE changes
 // in a way that older saves would otherwise silently lose data. Add a
 // matching entry in MIGRATIONS keyed on the OLD version it migrates from.
-const SAVE_VERSION = 1;
+const SAVE_VERSION = 2;
 
 export interface SaveData {
   version: number;
@@ -60,11 +60,63 @@ export interface SaveData {
   purchases?: string[];
   premiumUnlocked?: boolean;
   noAds?: boolean;
+
+  // v4 fields
+  pityCount: number;
+  wishlistSkin: string | null;
+  featuredBanner: { skinId: string; expiresAt: number } | null;
+  seasonPass: {
+    season: number;
+    tier: 'free' | 'premium';
+    level: number;
+    xp: number;
+    claimedLevels: number[];
+  };
+  loginStreak: {
+    count: number;
+    lastLoginDate: string;
+    repairedDays: number;
+  };
+  towerProgress: {
+    bestFloor: number;
+    checkpointFloor: number;
+    checkpointUsed: boolean;
+  };
+  rogueStats: {
+    bestFloor: number;
+    totalRuns: number;
+    lastRun: { floor: number; kills: number; buffs: string[]; gold: number } | null;
+  };
+  missionProgress: Record<string, number>;
+  missionClaimed: string[];
+  tournamentStats: {
+    bestTier: 'none' | 'regional' | 'national' | 'world';
+    totalWins: number;
+  };
+  challengesCompleted: string[];
+  titles: string[];
+  activeTitle: string | null;
+  passXp: number;
 }
 
 const MIGRATIONS: Record<number, (save: any) => any> = {
-  // Example stub for next time:
-  // 1: (save) => { save.newField = []; return save; },
+  1: (save) => {
+    save.pityCount = save.pityCount ?? 0;
+    save.wishlistSkin = save.wishlistSkin ?? null;
+    save.featuredBanner = save.featuredBanner ?? null;
+    save.seasonPass = save.seasonPass ?? { season: 1, tier: 'free', level: 0, xp: 0, claimedLevels: [] };
+    save.loginStreak = save.loginStreak ?? { count: 0, lastLoginDate: '', repairedDays: 0 };
+    save.towerProgress = save.towerProgress ?? { bestFloor: 0, checkpointFloor: 0, checkpointUsed: false };
+    save.rogueStats = save.rogueStats ?? { bestFloor: 0, totalRuns: 0, lastRun: null };
+    save.missionProgress = save.missionProgress ?? {};
+    save.missionClaimed = save.missionClaimed ?? [];
+    save.tournamentStats = save.tournamentStats ?? { bestTier: 'none', totalWins: 0 };
+    save.challengesCompleted = save.challengesCompleted ?? [];
+    save.titles = save.titles ?? [];
+    save.activeTitle = save.activeTitle ?? null;
+    save.passXp = save.passXp ?? 0;
+    return save;
+  },
 };
 
 const DEFAULT_SAVE: SaveData = {
@@ -122,6 +174,22 @@ const DEFAULT_SAVE: SaveData = {
   totalWins: 0,
   totalKOs: 0,
   highestCombo: 0,
+
+  // v4 systems
+  pityCount: 0,
+  wishlistSkin: null,
+  featuredBanner: null,
+  seasonPass: { season: 1, tier: 'free', level: 0, xp: 0, claimedLevels: [] },
+  loginStreak: { count: 0, lastLoginDate: '', repairedDays: 0 },
+  towerProgress: { bestFloor: 0, checkpointFloor: 0, checkpointUsed: false },
+  rogueStats: { bestFloor: 0, totalRuns: 0, lastRun: null },
+  missionProgress: {},
+  missionClaimed: [],
+  tournamentStats: { bestTier: 'none', totalWins: 0 },
+  challengesCompleted: [],
+  titles: [],
+  activeTitle: null,
+  passXp: 0,
 
   // User Settings
   settings: {
