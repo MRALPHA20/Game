@@ -45,7 +45,7 @@ export default class TrainingScene {
 
     // Loadout picker state — overrides save's selection just for this scene.
     const save = loadSave();
-    this.skinIdx = Math.max(0, SKINS.findIndex(s => s.id === (save.selectedSkin || 'ronin')));
+    this.skinIdx = Math.max(0, SKINS.findIndex(s => s.id === (save.selectedSkin || save.selectedCharacter || 'ronin')));
     const weaponKeys = Object.keys(WEAPONS);
     this.weaponIdx = Math.max(0, weaponKeys.indexOf(save.equipped.weapon || 'fists'));
     this.weaponKeys = weaponKeys;
@@ -223,6 +223,8 @@ export default class TrainingScene {
 
     // Decay effects
     this.screenShake.intensity *= 0.9;
+    (this.screenShake as any).x = ((this.screenShake as any).x || 0) * 0.8;
+    (this.screenShake as any).y = ((this.screenShake as any).y || 0) * 0.8;
     this.screenFlash.alpha *= 0.92;
 
     // Toggle hitboxes
@@ -293,8 +295,14 @@ export default class TrainingScene {
         this._recordFrameData('Heavy Attack', (p as any).moveSet.heavy);
       }
       if (input.consumeAction('kick') || input.consumeBuffer('button_kick')) {
-        p.attackKick();
-        this._recordFrameData('Kick', (p as any).moveSet.kick);
+        const forward = p.facing === 1 ? (input.isActionDown('moveRight') || input.isKeyDown('ArrowRight')) : (input.isActionDown('moveLeft') || input.isKeyDown('ArrowLeft'));
+        if (forward && Math.abs(p.x - this.dummy.x) < 50 && !p.airborne) {
+          p.grabThrow(this.dummy);
+          this._recordFrameData('Grab Throw', null);
+        } else {
+          p.attackKick();
+          this._recordFrameData('Kick', (p as any).moveSet.kick);
+        }
       }
       if (input.consumeAction('special1') || input.consumeBuffer('button_special1')) {
         p.useSpecial(0);
@@ -383,11 +391,17 @@ export default class TrainingScene {
         }
 
         // Effects
-        this.hitFreeze = hit.kb >= 10 ? 60 : 30;
+        this.hitFreeze = hit.isCounterBurst ? 110 : hit.isUltimate ? 140 : hit.kb >= 10 ? 60 : 30;
         this.screenShake.intensity = Math.min(6, hit.kb * 0.4);
+        (this.screenShake as any).x = this.player.facing;
+        (this.screenShake as any).y = this.dummy.airborne ? -0.35 : -0.15;
         if (hit.isCrit) {
           this.screenFlash = { color: '#ffff00', alpha: 0.3 };
         }
+        if (hit.isCounter || (this.dummy as any).lastHitMeta?.counterHit) {
+          this.screenFlash = { color: '#00ddff', alpha: 0.22 };
+        }
+        if ((this.dummy as any).lastHitMeta?.wallBounce) this.game.audio.play('wallBounce');
         
         // Spawn particles on hit
         this._spawnParticles(px * r.scale + r.W / 2, r.groundY + py * r.scale - 30 * r.scale, hit.isCrit ? '#ffaa00' : '#ffffff', 8);
@@ -424,8 +438,8 @@ export default class TrainingScene {
   _draw(r) {
     const W = r.W, H = r.H;
 
-    const sx = (Math.random() - 0.5) * this.screenShake.intensity;
-    const sy = (Math.random() - 0.5) * this.screenShake.intensity;
+    const sx = (Math.random() - 0.5) * this.screenShake.intensity + (((this.screenShake as any).x || 0) * this.screenShake.intensity * 0.35);
+    const sy = (Math.random() - 0.5) * this.screenShake.intensity + (((this.screenShake as any).y || 0) * this.screenShake.intensity * 0.2);
     r.save();
     r.translate(sx, sy);
 

@@ -8,6 +8,7 @@ import { t } from '../core/i18n.js';
 import { hasDailyReward, countUnclaimedAchievements } from './DailyRewardScene.js';
 import Renderer from '../core/Renderer.js';
 import Input from '../core/Input.js';
+import playServices from '../core/PlayServices.js';
 
 export default class MenuScene {
   game: any;
@@ -66,13 +67,41 @@ export default class MenuScene {
     const previewX = W * 0.75;
     const previewY = r.groundY;
     this.previewSkeleton.update(dt, previewX, previewY, -1);
-    
+
     const save = loadSave() as any;
     const skin = getSkinById(save.selectedSkin || 'ronin') as any;
     r.drawSkeleton(this.previewSkeleton, previewX, previewY, -1, skin.color, skin.weaponGlow, 1.2, skin.features);
 
-    // Tap to make him attack
-    if (input.getTapInRegion(previewX - 100, previewY - 300, 200, 300)) {
+    // Skin name + tier label above preview
+    const tierColor = skin.tier === 'LEGENDARY' ? '#ffaa00'
+      : skin.tier === 'EPIC'      ? '#cc44ff'
+      : skin.tier === 'RARE'      ? '#4488ff'
+      : '#88cc88';
+    r.drawText(skin.name || 'Shadow Ronin', previewX, previewY - 220, {
+      size: 11, color: tierColor, style: 'bold', font: 'monospace',
+    });
+    r.drawText(skin.tier || 'DEFAULT', previewX, previewY - 205, {
+      size: 8, color: tierColor + 'aa', font: 'monospace',
+    });
+
+    // "CHANGE" button below the preview
+    const changeBtnW = 100, changeBtnH = 24;
+    const changeBtnX = previewX - changeBtnW / 2;
+    const changeBtnY = previewY + 10;
+    const changeTap = input.consumeTapInRegion(changeBtnX, changeBtnY, changeBtnW, changeBtnH);
+    r.drawRoundRect(changeBtnX, changeBtnY, changeBtnW, changeBtnH, 4, '#0a0812', tierColor, 0.8);
+    r.drawText('CHANGE FIGHTER', previewX, changeBtnY + 12, {
+      size: 7, color: tierColor, style: 'bold', font: 'monospace',
+    });
+
+    if (changeTap) {
+      this.game.audio.play('menuSelect');
+      this.game.startCharSelect('menu', null);
+      return;
+    }
+
+    // Tap the fighter to make him attack
+    if (input.getTapInRegion(previewX - 80, previewY - 200, 160, 200)) {
       const atks = [Moves.SWORD_SLASH, Moves.UPPER_SLASH, Moves.HEAVY_PUNCH];
       const randomAtk = atks[Math.floor(Math.random() * atks.length)];
       this.previewSkeleton.play(randomAtk as any, () => this.previewSkeleton.play(Moves.IDLE));
@@ -100,9 +129,11 @@ export default class MenuScene {
       { label: t('menu.campaign'), scene: 'campaign', color: '#442200', border: '#cc6600' },
       { label: t('menu.arena'),    scene: 'arena',    color: '#440022', border: '#cc0066' },
       { label: 'ROGUE MODE',       scene: 'roguelike', color: '#002244', border: '#00ffff' },
-      { label: 'ONLINE PVP',       scene: 'online_versus', color: '#004444', border: '#00ffff' },
-      { label: 'TOWER TRIALS',     scene: 'tower',    color: '#330044', border: '#aa44ff' },
-      { label: t('menu.versus'),   scene: 'versus',   color: '#224400', border: '#66aa00' },
+      { label: 'ONLINE PVP  [SOON]', scene: 'online_versus', color: '#1a1a1a', border: '#336666' },
+      { label: 'TOWER TRIALS',     scene: 'tower',      color: '#330044', border: '#aa44ff' },
+      { label: 'TOURNAMENT',       scene: 'tournament', color: '#442200', border: '#ffcc00' },
+      { label: t('menu.versus'),   scene: 'versus',     color: '#224400', border: '#66aa00' },
+      { label: 'BOSS RUSH',        scene: 'bossrush',   color: '#440000', border: '#ff2200' },
     ];
 
     playButtons.forEach((btn, i) => {
@@ -133,7 +164,9 @@ export default class MenuScene {
       { label: t('menu.gacha'),    scene: 'gacha',    color: '#2a0a2a', border: '#aa88ff' },
       { label: t('menu.rankings'), action: 'leaderboard', color: '#002211', border: '#00cc66' },
       { label: t('menu.store'),    scene: 'store',    color: '#444400', border: '#cccc00' },
-      { label: t('menu.settings'), scene: 'settings', color: '#222222', border: '#888888' },
+      { label: t('menu.settings'), scene: 'settings',   color: '#222222', border: '#888888' },
+      { label: 'SEASON PASS',      scene: 'seasonpass', color: '#221100', border: '#ffcc00' },
+      { label: 'TUTORIAL',         scene: 'tutorial',   color: '#002200', border: '#44cc44' },
     ];
 
     gridButtons.forEach((btn, i) => {
@@ -150,8 +183,10 @@ export default class MenuScene {
           this.game.audio.play('menuSelect');
           this.game.changeScene(btn.scene);
         } else if (btn.action === 'leaderboard') {
-          // playServices.showLeaderboard('main');
-          this._showToast('RANKINGS COMING SOON');
+          this.game.audio.play('menuSelect');
+          playServices.showLeaderboard('arena_score', () => {
+            this._showToast('Rankings require Google Play Games — install the plugin to enable.');
+          });
         }
       }
 

@@ -54,6 +54,8 @@ export default class Renderer {
   private vignetteGraphics: PIXI.Graphics;
   private lastBgType: string = '';
   private shakeIntensity: number = 0;
+  private shakeBiasX: number = 0;
+  private shakeBiasY: number = 0;
   private aberrationIntensity: number = 0;
   private colorMatrixFilter: PIXI.ColorMatrixFilter;
   private bloomFilter: BloomFilter;
@@ -173,11 +175,11 @@ clear(dt: number = 0) {
           
           if (this.avgFrameTime > 20 && this.qualityLevel > 0) {
               this.qualityLevel--;
-              console.log('[Renderer] Auto-scaler: Dropping quality to', this.qualityLevel);
+              if (import.meta.env?.DEV) console.log('[Renderer] Auto-scaler: Dropping quality to', this.qualityLevel);
               this.frameTimes = [];
           } else if (this.avgFrameTime < 14 && this.qualityLevel < 2) {
               this.qualityLevel++;
-              console.log('[Renderer] Auto-scaler: Boosting quality to', this.qualityLevel);
+              if (import.meta.env?.DEV) console.log('[Renderer] Auto-scaler: Boosting quality to', this.qualityLevel);
               this.frameTimes = [];
           }
       }
@@ -238,12 +240,16 @@ clear(dt: number = 0) {
 
     // Handle screen shake
     if (this.shakeIntensity > 0) {
-      this.worldContainer.x = (Math.random() - 0.5) * this.shakeIntensity;
-      this.worldContainer.y = (Math.random() - 0.5) * this.shakeIntensity;
+      this.worldContainer.x = (Math.random() - 0.5) * this.shakeIntensity + this.shakeBiasX * this.shakeIntensity * 0.35;
+      this.worldContainer.y = (Math.random() - 0.5) * this.shakeIntensity + this.shakeBiasY * this.shakeIntensity * 0.25;
       this.shakeIntensity *= 0.9;
+      this.shakeBiasX *= 0.82;
+      this.shakeBiasY *= 0.82;
     } else {
       this.worldContainer.x = 0;
       this.worldContainer.y = 0;
+      this.shakeBiasX = 0;
+      this.shakeBiasY = 0;
     }
   }
 
@@ -677,8 +683,10 @@ clear(dt: number = 0) {
     g.fill();
   }
 
-  drawScreenShake(intensity: number) {
+  drawScreenShake(intensity: number, dirX: number = 0, dirY: number = 0) {
     this.shakeIntensity = Math.max(this.shakeIntensity, intensity * this.scale);
+    this.shakeBiasX = dirX;
+    this.shakeBiasY = dirY;
   }
 
   drawVignette() {
@@ -765,6 +773,11 @@ clear(dt: number = 0) {
         upperArm: 16 * s, forearm: 14 * s,
         upperLeg: 20 * s, lowerLeg: 19 * s,
     };
+    const accent = glow ?? color;
+    const armor = this.mixColor(color, 0xffffff, 0.2);
+    const cloth = this.mixColor(color, accent, 0.25);
+    const shadow = this.mixColor(color, 0x000000, 0.35);
+    const bright = this.mixColor(accent, 0xffffff, 0.35);
 
     const hip = { x, y };
     const chest = {
@@ -802,6 +815,32 @@ clear(dt: number = 0) {
         spr.position.set(cx, cy);
         spr.width = spr.height = r * 2;
     };
+    const drawRing = (cx: number, cy: number, r: number, c: number, a: number = alpha * 0.5) => {
+        const spr = this.getSprite(this.shapeTextures.ring, this.worldContainer);
+        spr.tint = c;
+        spr.alpha = a;
+        spr.anchor.set(0.5);
+        spr.position.set(cx, cy);
+        spr.width = spr.height = r * 2;
+    };
+    const drawQuad = (pts: Array<{ x: number; y: number }>, c: number, a: number = alpha) => {
+        const g = this.getGfx(this.worldContainer);
+        g.alpha = a;
+        g.beginFill(c);
+        g.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
+        g.closePath();
+        g.endFill();
+    };
+    const drawStripe = (cx: number, cy: number, w: number, h: number, c: number, rot: number = 0, a: number = alpha) => {
+        const g = this.getGfx(this.worldContainer);
+        g.alpha = a;
+        g.beginFill(c);
+        g.drawRoundedRect(-w / 2, -h / 2, w, h, Math.min(w, h) * 0.3);
+        g.endFill();
+        g.position.set(cx, cy);
+        g.rotation = rot;
+    };
 
     // Legs
     const drawLeg = (side: string, p: any) => {
@@ -822,8 +861,57 @@ clear(dt: number = 0) {
     drawLeg('L', pose);
     drawLeg('R', pose);
 
+    if (features?.auraColor) {
+      drawRing(chest.x, chest.y - 16 * s, 26 * s * (1 + (features.auraIntensity || 0.2)), this.parseColor(features.auraColor), alpha * 0.28);
+      drawRing(hip.x, hip.y - 10 * s, 34 * s * (1 + (features.auraIntensity || 0.2)), this.parseColor(features.auraColor), alpha * 0.18);
+    }
+
+    if ((features?.extras || []).includes('cape')) {
+      drawQuad([
+        { x: chest.x - 8 * s * facing, y: chest.y - 2 * s },
+        { x: chest.x + 8 * s * facing, y: chest.y + 2 * s },
+        { x: hip.x + 22 * s * facing, y: hip.y + 30 * s },
+        { x: hip.x - 6 * s * facing, y: hip.y + 24 * s },
+      ], cloth, alpha * 0.75);
+    }
+
     // Spine
     drawBone(hip, chest, 8);
+
+    const torsoWidth = features?.bodyType === 'bulky' ? 15 * s : features?.bodyType === 'slim' ? 11 * s : 13 * s;
+    const torsoBottom = { x: hip.x, y: hip.y - 2 * s };
+    const chestLeft = { x: chest.x - torsoWidth * 0.9 * facing, y: chest.y - 6 * s };
+    const chestRight = { x: chest.x + torsoWidth * 0.9 * facing, y: chest.y - 4 * s };
+    const hipRight = { x: torsoBottom.x + torsoWidth * 0.7 * facing, y: torsoBottom.y + 5 * s };
+    const hipLeft = { x: torsoBottom.x - torsoWidth * 0.75 * facing, y: torsoBottom.y + 3 * s };
+    drawQuad([chestLeft, chestRight, hipRight, hipLeft], armor, alpha * 0.95);
+
+    if (features?.bodyType === 'armored') {
+      drawStripe(chest.x, chest.y - 7 * s, 18 * s, 8 * s, bright, pose.spine * 0.15, alpha * 0.8);
+      drawStripe(chest.x, hip.y - 7 * s, 12 * s, 5 * s, shadow, 0, alpha * 0.85);
+    } else if (features?.bodyType === 'robed') {
+      drawQuad([
+        { x: hip.x - 12 * s * facing, y: hip.y - 2 * s },
+        { x: hip.x + 12 * s * facing, y: hip.y - 2 * s },
+        { x: hip.x + 18 * s * facing, y: hip.y + 28 * s },
+        { x: hip.x - 18 * s * facing, y: hip.y + 28 * s },
+      ], cloth, alpha * 0.92);
+    }
+
+    if ((features?.extras || []).includes('scarf')) {
+      drawStripe(chest.x + 2 * s * facing, chest.y - 10 * s, 18 * s, 5 * s, accent, 0.1 * facing, alpha * 0.95);
+      drawQuad([
+        { x: chest.x + 7 * s * facing, y: chest.y - 8 * s },
+        { x: chest.x + 13 * s * facing, y: chest.y - 5 * s },
+        { x: chest.x + 4 * s * facing, y: hip.y + 12 * s },
+        { x: chest.x - 1 * s * facing, y: hip.y + 6 * s },
+      ], accent, alpha * 0.85);
+    }
+
+    if ((features?.extras || []).includes('shoulder_pads')) {
+      drawCircle(chest.x - 10 * s * facing, chest.y - 1 * s, 6 * s, armor, alpha * 0.95);
+      drawCircle(chest.x + 10 * s * facing, chest.y - 1 * s, 6 * s, armor, alpha * 0.95);
+    }
 
     // Arms
     const drawArm = (side: string, p: any) => {
@@ -842,35 +930,43 @@ clear(dt: number = 0) {
         drawBone(e, h, 4);
 
         if (glow && side === 'R') {
-            const wType = features.weaponType || 'sword';
+            const wType = features.weaponShape || features.weaponType || 'sword';
             let wLen = 35 * s;
             let wWidth = 3;
+            let endStyle: 'tip' | 'hammer' | 'staff' | 'dual' = 'tip';
 
-            if (wType === 'spear') {
+            if (wType === 'staff' || wType === 'spear') {
                 wLen = 65 * s;
                 wWidth = 2.5;
-                // Spear tip
-                const tx = h.x + Math.cos(absForearm) * wLen * facing;
-                const ty = h.y + Math.sin(absForearm) * wLen;
-                drawBone(h, {x: tx, y: ty}, wWidth, glow);
-                this.drawCircle(tx, ty, 4 * s, glow.toString(16).padStart(6, '0'), 1, this.worldContainer);
-            } else if (wType === 'dagger') {
+                endStyle = wType === 'staff' ? 'staff' : 'tip';
+            } else if (wType === 'dagger' || wType === 'katana') {
                 wLen = 18 * s;
                 wWidth = 2;
-                const tx = h.x + Math.cos(absForearm) * wLen * facing;
-                const ty = h.y + Math.sin(absForearm) * wLen;
-                drawBone(h, {x: tx, y: ty}, wWidth, glow);
-            } else if (wType === 'greatsword') {
+            } else if (wType === 'greatsword' || wType === 'hammer') {
                 wLen = 55 * s;
-                wWidth = 7;
-                const tx = h.x + Math.cos(absForearm) * wLen * facing;
-                const ty = h.y + Math.sin(absForearm) * wLen;
-                drawBone(h, {x: tx, y: ty}, wWidth, glow);
-            } else {
-                // Default sword
-                const tx = h.x + Math.cos(absForearm) * wLen * facing;
-                const ty = h.y + Math.sin(absForearm) * wLen;
-                drawBone(h, {x: tx, y: ty}, wWidth, glow);
+                wWidth = wType === 'hammer' ? 5 : 7;
+                endStyle = wType === 'hammer' ? 'hammer' : 'tip';
+            } else if (wType === 'dual_blades' || wType === 'gauntlets') {
+                wLen = 20 * s;
+                wWidth = 2.2;
+                endStyle = wType === 'gauntlets' ? 'staff' : 'dual';
+            }
+            const tx = h.x + Math.cos(absForearm) * wLen * facing;
+            const ty = h.y + Math.sin(absForearm) * wLen;
+            drawBone(h, {x: tx, y: ty}, wWidth, glow);
+            if (endStyle === 'tip') drawQuad([
+              { x: tx, y: ty },
+              { x: tx - 4 * s * facing, y: ty + 2 * s },
+              { x: tx - 1.5 * s * facing, y: ty - 6 * s },
+            ], bright, alpha);
+            if (endStyle === 'hammer') {
+              drawStripe(tx, ty, 12 * s, 10 * s, bright, absForearm, alpha * 0.95);
+            }
+            if (endStyle === 'staff') {
+              drawCircle(tx, ty, 2.5 * s, bright, alpha * 0.9);
+            }
+            if (endStyle === 'dual') {
+              drawBone({ x: h.x - 5 * s * facing, y: h.y - 2 * s }, { x: h.x + Math.cos(absForearm + 0.35) * (wLen * 0.75) * facing, y: h.y + Math.sin(absForearm + 0.35) * (wLen * 0.75) }, 1.8, bright);
             }
         }
     };
@@ -879,11 +975,68 @@ clear(dt: number = 0) {
     drawArm('R', pose);
 
     // Head
-    drawCircle(head.x, head.y, 7 * s, color);
+    const headRadius = features?.headType === 'helmet' ? 8.5 * s : 7 * s;
+    drawCircle(head.x, head.y, headRadius, armor, alpha);
+
+    if (features?.headType === 'hood' || features?.headType === 'mask') {
+      drawQuad([
+        { x: head.x - 8 * s * facing, y: head.y - 2 * s },
+        { x: head.x + 8 * s * facing, y: head.y - 2 * s },
+        { x: head.x + 6 * s * facing, y: head.y + 9 * s },
+        { x: head.x - 6 * s * facing, y: head.y + 9 * s },
+      ], shadow, alpha * 0.9);
+    }
+    if (features?.headType === 'helmet') {
+      drawStripe(head.x, head.y - 2 * s, 16 * s, 8 * s, bright, 0, alpha * 0.85);
+    }
+    if (features?.headType === 'mohawk' || features?.headType === 'spiky') {
+      for (let i = -1; i <= 1; i++) {
+        drawQuad([
+          { x: head.x + i * 2 * s, y: head.y - 10 * s },
+          { x: head.x + (i + 1.5) * 2 * s, y: head.y - 16 * s },
+          { x: head.x + (i + 2.5) * 2 * s, y: head.y - 8 * s },
+        ], accent, alpha * 0.95);
+      }
+    }
+    if (features?.headType === 'horns') {
+      drawQuad([
+        { x: head.x - 5 * s * facing, y: head.y - 5 * s },
+        { x: head.x - 12 * s * facing, y: head.y - 14 * s },
+        { x: head.x - 7 * s * facing, y: head.y - 2 * s },
+      ], bright, alpha * 0.9);
+      drawQuad([
+        { x: head.x + 5 * s * facing, y: head.y - 5 * s },
+        { x: head.x + 12 * s * facing, y: head.y - 14 * s },
+        { x: head.x + 7 * s * facing, y: head.y - 2 * s },
+      ], bright, alpha * 0.9);
+    }
 
     // Eyes
     if (glow) {
-        drawCircle(head.x + 3 * s * facing, head.y - 1 * s, 1.5 * s, glow);
+        const eyeCount = Math.max(1, Math.min(4, features?.eyeCount || 1));
+        const eyeShape = features?.eyeShape || 'normal';
+        const spacing = eyeCount === 1 ? 0 : 3 * s;
+        for (let i = 0; i < eyeCount; i++) {
+          const offset = eyeCount === 1 ? 2 * s * facing : ((i - (eyeCount - 1) / 2) * spacing);
+          const eyeX = head.x + offset * facing;
+          const eyeY = head.y - 1 * s;
+          if (eyeShape === 'visor') {
+            drawStripe(head.x + 1.5 * s * facing, eyeY, 14 * s, 3 * s, glow, 0, alpha * 0.95);
+            break;
+          } else if (eyeShape === 'slit') {
+            drawStripe(eyeX, eyeY, 3 * s, 1.4 * s, glow, 0, alpha * 0.95);
+          } else if (eyeShape === 'wide') {
+            drawStripe(eyeX, eyeY, 3.5 * s, 2.4 * s, glow, 0, alpha * 0.95);
+          } else {
+            drawCircle(eyeX, eyeY, 1.4 * s, glow);
+          }
+        }
+    }
+
+    if (features?.markings) {
+      const markColor = this.parseColor(features.markings);
+      drawStripe(chest.x + 2 * s * facing, chest.y - 2 * s, 14 * s, 2 * s, markColor, -0.5 * facing, alpha * 0.9);
+      drawStripe(head.x, head.y + 3 * s, 6 * s, 1.8 * s, markColor, 0, alpha * 0.85);
     }
   }
 
@@ -929,5 +1082,14 @@ clear(dt: number = 0) {
     }
     const named: any = { white: 0xffffff, black: 0x000000, red: 0xff0000, green: 0x00ff00, blue: 0x0000ff, yellow: 0xffff00, orange: 0xffaa00 };
     return named[color.toLowerCase()] || 0xffffff;
+  }
+
+  private mixColor(a: number, b: number, t: number): number {
+    const ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
+    const br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+    const rr = Math.round(ar + (br - ar) * t);
+    const rg = Math.round(ag + (bg - ag) * t);
+    const rb = Math.round(ab + (bb - ab) * t);
+    return (rr << 16) | (rg << 8) | rb;
   }
 }

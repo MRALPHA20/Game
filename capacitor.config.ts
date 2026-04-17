@@ -12,6 +12,8 @@ const config: CapacitorConfig = {
     allowMixedContent: false,
     captureInput: true,
     webContentsDebuggingEnabled: false,
+    // Lock to landscape — portrait rotation breaks the canvas layout
+    screenOrientation: 'landscape',
   },
   plugins: {
     StatusBar: {

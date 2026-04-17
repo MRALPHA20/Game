@@ -5,7 +5,7 @@ import AI from '../fighter/AI.js';
 import TouchControls from '../ui/TouchControls.js';
 import Weather from '../core/Weather.js';
 import { loadSave } from '../core/Save.js';
-import { getSkinById } from '../data/Skins.js';
+import { getSkinById, applySkinStats } from '../data/Skins.js';
 import { getSkillBonuses } from '../data/Skills.js';
 import { getEquipmentStats } from '../data/Equipment.js';
 import { CHAPTERS } from '../data/Enemies.js';
@@ -71,19 +71,20 @@ export default class BossRushScene {
 
   _setupPlayer() {
     const save = loadSave();
-    const skin = getSkinById(save.selectedSkin || 'ronin');
+    const skin = getSkinById(save.selectedSkin || save.selectedCharacter || 'ronin');
+    const skinStats = applySkinStats(skin);
     const skillBonuses = getSkillBonuses(save.skills);
     const equipStats = getEquipmentStats(save.equipped);
 
     this.player = new Fighter({
       name: skin.name, isPlayer: true, facing: 1, x: -120,
-      maxHp: skin.stats.maxHp + save.stats.vitality * 5 + equipStats.maxHp,
+      maxHp: skinStats.maxHp + save.stats.vitality * 5 + equipStats.maxHp,
       maxEnergy: 100 + save.stats.chi * 2 + equipStats.energy,
-      attack: skin.stats.attack + save.stats.strength * 1 + equipStats.attack,
-      defense: skin.stats.defense + save.stats.vitality * 0.5 + equipStats.defense,
-      speed: skin.stats.speed + save.stats.agility * 1.5 + equipStats.speed,
-      critChance: skin.stats.critChance + skillBonuses.critChance,
-      energyRegen: skin.stats.energyRegen + save.stats.chi * 0.3,
+      attack: skinStats.attack + save.stats.strength * 1 + equipStats.attack,
+      defense: skinStats.defense + save.stats.vitality * 0.5 + equipStats.defense,
+      speed: skinStats.speed + save.stats.agility * 1.5 + equipStats.speed,
+      critChance: skinStats.critChance + skillBonuses.critChance,
+      energyRegen: skinStats.energyRegen + save.stats.chi * 0.3,
       weaponType: skin.weaponType, weapon: skin.weapon, weaponGlow: skin.weaponGlow,
       color: skin.color, bodyScale: skin.bodyScale, features: skin.features, passive: skin.passive,
       specials: save.activeSkills.length > 0 ? save.activeSkills : skin.specials,
@@ -186,6 +187,8 @@ export default class BossRushScene {
         if (ft.life <= 0) this.floatingText.splice(i, 1);
     }
     this.screenShake.intensity *= 0.9;
+    (this.screenShake as any).x = ((this.screenShake as any).x || 0) * 0.8;
+    (this.screenShake as any).y = ((this.screenShake as any).y || 0) * 0.8;
     this.impactFrameAlpha *= 0.7;
     this.aberrationIntensity *= 0.8;
   }
@@ -211,6 +214,11 @@ export default class BossRushScene {
       this.state = 'failed';
       this.timer = 0;
     }
+  }
+
+  cleanup() {
+    this.player?.destroy();
+    this.enemy?.destroy();
   }
 
   _handleInput(dt: number, input: Input) {
@@ -276,6 +284,14 @@ export default class BossRushScene {
               const color = f.activeHit.isCrit ? '#ff0000' : (f === this.player ? '#fff' : '#ff4444');
               this._spawnFloatingText(screenX, screenY, Math.floor(dmg).toString() + (f.activeHit.isCrit ? '!' : ''), color);
               this.screenShake.intensity = Math.min(8, f.activeHit.kb * 0.5);
+              (this.screenShake as any).x = f.facing;
+              (this.screenShake as any).y = target.airborne ? -0.35 : -0.15;
+              if (f.activeHit.isCounter || (target as any).lastHitMeta?.counterHit) {
+                this._spawnFloatingText(screenX, screenY - 28, 'COUNTER!', '#00ddff');
+                this.impactFrameAlpha = Math.max(this.impactFrameAlpha, 0.3);
+                this.aberrationIntensity = Math.max(this.aberrationIntensity, 10);
+              }
+              if ((target as any).lastHitMeta?.wallBounce) this.game.audio.play('wallBounce');
           }
         }
       }
@@ -299,12 +315,23 @@ export default class BossRushScene {
     }
     
     this.weather.draw();
+    if (this.screenShake.intensity > 0.1) r.drawScreenShake(this.screenShake.intensity, (this.screenShake as any).x || 0, (this.screenShake as any).y || 0);
 
     this.floatingText.forEach(ft => r.drawText(ft.text, ft.x, ft.y, { size: ft.size, color: ft.color, alpha: ft.life/1000 }));
     this.controls.draw(r);
 
-    // HUD
-    r.drawRect(20, 20, 200, 10, '#333'); r.drawRect(20, 20, 200 * (this.player.hp/this.player.maxHp), 10, '#44ff44');
+    // HUD — HP bar
+    r.drawRect(20, 20, 200, 10, '#333');
+    r.drawRect(20, 20, 200 * Math.max(0, this.player.hp / this.player.maxHp), 10, '#44ff44');
+    // Energy bar
+    const energyFrac = Math.max(0, Math.min(1, this.player.energy / this.player.maxEnergy));
+    r.drawRect(20, 34, 200, 6, '#222');
+    r.drawRect(20, 34, 200 * energyFrac, 6, '#4488ff');
+    // Passive
+    const passive = (this.player as any).passive;
+    if (passive?.name) {
+      r.drawText(`✦ ${passive.name}`, 20, 48, { size: 8, color: '#8888ff', align: 'left', font: 'monospace' });
+    }
     r.drawText(`BOSS ${this.bossIndex + 1}/5: ${this.enemy.name}`, W/2, 30, { size: 18, color: '#ff4400', style: 'bold' });
     
     if (this.state === 'complete') {

@@ -293,6 +293,18 @@ export default class SettingsScene {
         this.game.audio.play('menuSelect');
     }
 
+    // --- Privacy Policy Button (required for AdMob + IAP) ---
+    const ppY = startY + rowH * 4.7;
+    r.drawRoundRect(W/2 - 80, ppY, 160, 28, 5, '#0a0a1a', '#5566aa', 0.8);
+    r.drawText('PRIVACY POLICY', W/2, ppY + 15, { size: 10, color: '#aabbdd', font: 'monospace' });
+    if (input.consumeTapInRegion(W/2 - 80, ppY, 160, 28)) {
+        this.game.audio.play('menuSelect');
+        // Open privacy policy — works in browser and Capacitor WebView
+        if (typeof window !== 'undefined') {
+            window.open('privacy.html', '_blank');
+        }
+    }
+
     // --- Reset Save ---
     const resetY = H - 60;
     if (this.confirmReset) {

@@ -176,6 +176,7 @@ export class InputSystem {
       const combat = ecs.getComponent<CombatComponent>(id, 'combat')!;
       const pos = ecs.getComponent<PositionComponent>(id, 'position')!;
       const skelComp = ecs.getComponent<SkeletonComponent>(id, 'skeleton')!;
+      const energy = ecs.getComponent<EnergyComponent>(id, 'energy')!;
 
       if (!CombatSystem.canAct(combat, pos) || combat.isCharging) {
           if (combat.isCharging && !input.isActionDown('heavy')) {
@@ -210,8 +211,13 @@ export class InputSystem {
 
       // Attacks
       if (input.isActionJustPressed('light')) {
-        this.doAttack(ecs, id, (pos.airborne ? Moves.JUMP_KICK : skelComp.moveSet.light) as any);
+        const airMove = skelComp.weaponType === 'fists' ? Moves.JUMP_KICK : (Moves as any).AIR_SLASH;
+        this.doAttack(ecs, id, (pos.airborne ? airMove : skelComp.moveSet.light) as any);
       } else if (input.isActionJustPressed('heavy')) {
+          if (combat.counterWindow > 0 && energy.energy >= 25) {
+              this.doAttack(ecs, id, (Moves as any).COUNTER_BURST);
+              energy.energy -= 25;
+          } else
           if (!pos.airborne) {
               this.chargeAttack(ecs, id);
           } else {
@@ -297,7 +303,7 @@ export class InputSystem {
           if (combat.comboCount > 0) comboMult += stats.skillBonuses.comboDamageMult;
           
           const finalDmg = (damage + finalAtk * 0.3) * (isCrit ? 1.5 : 1) * comboMult;
-          combat.activeHit = { hitbox, damage: finalDmg, kb, hitstun, isCrit };
+          combat.activeHit = { hitbox, damage: finalDmg, kb, hitstun, isCrit, moveName: move.name, isCounterBurst: move.name === 'counterBurst', isUltimate: move.name === 'ultimateStrike' };
           combat.hitThisSwing = true;
           combat.canCancel = true;
         }
@@ -310,6 +316,25 @@ export class InputSystem {
     const pos = ecs.getComponent<PositionComponent>(id, 'position')!;
     const skelComp = ecs.getComponent<SkeletonComponent>(id, 'skeleton')!;
     const energy = ecs.getComponent<EnergyComponent>(id, 'energy')!;
+
+    if (index === 2) {
+      const move = (Moves as any).ULTIMATE_STRIKE;
+      if (energy.energy >= (move.energyCost || 80)) {
+        energy.energy -= move.energyCost || 80;
+        CombatSystem.setState(combat, STATES.SPECIAL);
+        combat.hitThisSwing = false;
+        skelComp.skeleton.play(move,
+          () => { CombatSystem.setState(combat, STATES.IDLE); combat.activeHit = null; },
+          (hitbox: Rect, damage: number, kb: number, hitstun: number) => {
+            if (!combat.hitThisSwing) {
+              combat.activeHit = { hitbox, damage: damage + combat.attack * 0.85, kb: kb + 4, hitstun: hitstun + 120, isCrit: true, isUltimate: true, moveName: move.name };
+              combat.hitThisSwing = true;
+            }
+          }
+        );
+        return;
+      }
+    }
 
     const key = skelComp.specials[index];
     if (!key) return;

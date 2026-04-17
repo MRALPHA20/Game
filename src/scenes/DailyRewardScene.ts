@@ -167,10 +167,30 @@ export default class DailyRewardScene {
 
   _drawDaily(r: any, input: any, save: any, W: any, H: any) {
     if (!save.daily) save.daily = { lastClaim: 0, streak: 0 };
+
+    // ── Calendar-day comparison ────────────────────────────────────
+    // We compare YYYY-MM-DD strings so the claim resets at midnight
+    // local time regardless of when in the day the player logs in.
+    const toDateStr = (ts: number) => new Date(ts).toLocaleDateString('en-CA'); // YYYY-MM-DD
+    const todayStr = toDateStr(Date.now());
+    const lastClaimStr = save.daily.lastClaim ? toDateStr(save.daily.lastClaim) : '';
+    const canClaim = todayStr !== lastClaimStr;
+
+    // Streak reset: if the player missed more than 1 calendar day, reset to 0
+    if (save.daily.lastClaim > 0) {
+      const daysSinceLastClaim = Math.floor((Date.now() - save.daily.lastClaim) / (24 * 60 * 60 * 1000));
+      if (daysSinceLastClaim > 1 && todayStr !== lastClaimStr) {
+        // Check repairedDays in loginStreak
+        const loginStreak = save.loginStreak || { streak: 0, lastLoginDate: '', repairedDays: 0 };
+        if (!save.loginStreak) save.loginStreak = loginStreak;
+        // Streak broken — reset (repair logic handled separately)
+        save.daily.streak = 0;
+        writeSave(save);
+      }
+    }
+
     const now = Date.now();
     const lastClaim = save.daily.lastClaim;
-    const dayMs = 24 * 60 * 60 * 1000;
-    const canClaim = (now - lastClaim) >= dayMs;
     const streak = save.daily.streak;
     const currentDay = Math.min(streak % 7, 6);
 
@@ -227,21 +247,32 @@ export default class DailyRewardScene {
 
       if (input.consumeTapInRegion(btnX, btnY, btnW, btnH)) {
         const reward = DAILY_REWARDS[currentDay];
-        save.gold += reward.gold;
+        // Day 7 special reward: 1000 gold + 1 gem
+        const goldReward = reward.gold;
+        const gemReward = currentDay === 6 ? 1 : 0;
+        save.gold += goldReward;
+        if (gemReward > 0) save.gems = (save.gems || 0) + gemReward;
         save.daily.lastClaim = now;
         save.daily.streak++;
+        if (save.loginStreak) save.loginStreak.lastLoginDate = todayStr;
         writeSave(save);
         this.game.audio.play('victory');
-        this._showClaim(`+${reward.gold} Gold claimed!`);
+        const msg = gemReward > 0
+          ? `+${goldReward} Gold + ${gemReward} 💎 Gem!`
+          : `+${goldReward} Gold claimed!`;
+        this._showClaim(msg);
       }
 
       if (input.consumeTapInRegion(btnX, adBtnY, btnW, 30)) {
         ads.showRewardAd().then((success: any) => {
           if (success) {
             const reward = DAILY_REWARDS[currentDay];
+            const gemReward = currentDay === 6 ? 2 : 0;
             save.gold += reward.gold * 2;
+            if (gemReward > 0) save.gems = (save.gems || 0) + gemReward;
             save.daily.lastClaim = now;
             save.daily.streak++;
+            if (save.loginStreak) save.loginStreak.lastLoginDate = todayStr;
             writeSave(save);
             this.game.audio.play('victory');
             this._showClaim(`+${reward.gold * 2} Gold (Doubled!)`);
@@ -249,6 +280,7 @@ export default class DailyRewardScene {
         });
       }
     } else {
+      const dayMs = 24 * 60 * 60 * 1000;
       const nextClaimMs = dayMs - (now - lastClaim);
       const hrs = Math.floor(nextClaimMs / (60 * 60 * 1000));
       const mins = Math.floor((nextClaimMs % (60 * 60 * 1000)) / (60 * 1000));
@@ -296,6 +328,7 @@ export default class DailyRewardScene {
             if (missions.claimReward(m.id)) {
                 this.game.audio.play('victory');
                 this._showClaim(`+${m.reward} Gems claimed!`);
+                (this.game as any).showNotification?.(`Mission: ${m.name} — +${m.reward} Gems`, '#00ffcc');
             }
         }
       } else {

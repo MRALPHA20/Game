@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Shadow Ronin — Asset Generator</title>
+<style>
+  body { background: #0a0a0f; color: #fff; font-family: monospace; padding: 24px; }
+  h1   { color: #00ccff; font-size: 20px; }
+  p    { color: #99aabb; font-size: 13px; margin: 8px 0; }
+  button {
+    margin: 8px 8px 8px 0;
+    padding: 10px 20px;
+    background: #00ccff;
+    border: none;
+    border-radius: 6px;
+    color: #000;
+    font-family: monospace;
+    font-size: 13px;
+    font-weight: bold;
+    cursor: pointer;
+  }
+  button.secondary { background: transparent; border: 2px solid #445566; color: #99aabb; }
+  canvas { display: block; margin: 16px 0; border: 1px solid #223344; }
+  .section { margin-top: 32px; border-top: 1px solid #223344; padding-top: 20px; }
+</style>
+</head>
+<body>
+<h1>Shadow Ronin — Play Store Asset Generator</h1>
+<p>Open this file in Chrome. Click the buttons below to generate and download the required Play Store assets.</p>
+
+<div class="section">
+  <h2 style="color:#ffaa00;font-size:16px">App Icon — 512 × 512 PNG</h2>
+  <p>Required: exactly 512×512 pixels, PNG, no transparency around the edges.</p>
+  <canvas id="iconCanvas" width="512" height="512"></canvas>
+  <br>
+  <button onclick="downloadIcon()">Download Icon (512×512 PNG)</button>
+</div>
+
+<div class="section">
+  <h2 style="color:#ffaa00;font-size:16px">Feature Graphic — 1024 × 500 PNG</h2>
+  <p>Required: exactly 1024×500 pixels, PNG. Shown at the top of your Play Store listing.</p>
+  <canvas id="featureCanvas" width="1024" height="500"></canvas>
+  <br>
+  <button onclick="downloadFeature()">Download Feature Graphic (1024×500 PNG)</button>
+</div>
+
+<script>
+// ── Icon — 512×512 ─────────────────────────────────────────────
+function drawIcon(canvas) {
+  const ctx = canvas.getContext('2d');
+  const W = 512, H = 512;
+
+  // Background gradient
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#0a0014');
+  bg.addColorStop(1, '#001030');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Outer ring glow
+  const ring = ctx.createRadialGradient(W/2, H/2, 130, W/2, H/2, 256);
+  ring.addColorStop(0, 'rgba(0,180,255,0.18)');
+  ring.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = ring;
+  ctx.fillRect(0, 0, W, H);
+
+  // Shadow silhouette — samurai figure
+  ctx.save();
+  ctx.translate(W/2, H * 0.62);
+  ctx.scale(1.6, 1.6);
+
+  // Body
+  ctx.fillStyle = '#050505';
+  ctx.beginPath();
+  // Torso
+  ctx.ellipse(0, -60, 28, 45, 0, 0, Math.PI*2);
+  ctx.fill();
+  // Head
+  ctx.beginPath();
+  ctx.arc(0, -118, 26, 0, Math.PI*2);
+  ctx.fill();
+  // Left arm
+  ctx.beginPath();
+  ctx.moveTo(-28, -80);
+  ctx.quadraticCurveTo(-70, -60, -80, -10);
+  ctx.quadraticCurveTo(-65, -5, -60, -15);
+  ctx.quadraticCurveTo(-52, -50, -22, -68);
+  ctx.fill();
+  // Right arm (sword arm)
+  ctx.beginPath();
+  ctx.moveTo(28, -80);
+  ctx.quadraticCurveTo(55, -55, 50, -20);
+  ctx.quadraticCurveTo(40, -16, 36, -26);
+  ctx.quadraticCurveTo(38, -52, 20, -70);
+  ctx.fill();
+  // Legs
+  ctx.beginPath();
+  ctx.moveTo(-14, -20);
+  ctx.quadraticCurveTo(-22, 20, -24, 65);
+  ctx.lineTo(-12, 65);
+  ctx.quadraticCurveTo(-10, 20, -4, -20);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(14, -20);
+  ctx.quadraticCurveTo(18, 20, 18, 65);
+  ctx.lineTo(6, 65);
+  ctx.quadraticCurveTo(4, 20, 2, -20);
+  ctx.fill();
+
+  // Sword — long katana blade
+  const swordGlow = ctx.createLinearGradient(40, -30, 180, -130);
+  swordGlow.addColorStop(0, '#00ccff');
+  swordGlow.addColorStop(1, 'rgba(0,180,255,0)');
+  ctx.fillStyle = swordGlow;
+  ctx.save();
+  ctx.rotate(-0.6);
+  ctx.beginPath();
+  ctx.moveTo(30, -20);
+  ctx.lineTo(160, -125);
+  ctx.lineTo(162, -120);
+  ctx.lineTo(34, -15);
+  ctx.fill();
+  // Blade edge highlight
+  ctx.strokeStyle = '#aaeeff';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(30, -20);
+  ctx.lineTo(162, -123);
+  ctx.stroke();
+  ctx.restore();
+
+  // Eye glow
+  const eyeGrad = ctx.createRadialGradient(6, -118, 1, 6, -118, 12);
+  eyeGrad.addColorStop(0, '#00ffff');
+  eyeGrad.addColorStop(1, 'rgba(0,200,255,0)');
+  ctx.fillStyle = eyeGrad;
+  ctx.beginPath();
+  ctx.arc(6, -118, 10, 0, Math.PI*2);
+  ctx.fill();
+
+  ctx.restore();
+
+  // Title text
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.shadowColor = '#00ccff';
+  ctx.shadowBlur = 24;
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 58px "Courier New", monospace';
+  ctx.fillText('SHADOW', W/2, 88);
+  ctx.fillStyle = '#00ccff';
+  ctx.font = 'bold 58px "Courier New", monospace';
+  ctx.fillText('RONIN', W/2, 152);
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = '#556677';
+  ctx.font = '20px "Courier New", monospace';
+  ctx.fillText('FIGHTING  RPG', W/2, 185);
+  ctx.restore();
+
+  // Bottom tagline
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(0,180,255,0.5)';
+  ctx.font = '15px monospace';
+  ctx.fillText('MASTER THE SHADOW', W/2, H - 22);
+  ctx.restore();
+}
+
+// ── Feature Graphic — 1024×500 ─────────────────────────────────
+function drawFeature(canvas) {
+  const ctx = canvas.getContext('2d');
+  const W = 1024, H = 500;
+
+  // Background
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, '#000008');
+  bg.addColorStop(0.5, '#000820');
+  bg.addColorStop(1, '#080010');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Grid lines (subtle)
+  ctx.strokeStyle = 'rgba(0,100,150,0.08)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < W; x += 40) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  }
+  for (let y = 0; y < H; y += 40) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+
+  // Large glow behind center fighter
+  const centerGlow = ctx.createRadialGradient(W/2, H*0.55, 40, W/2, H*0.55, 260);
+  centerGlow.addColorStop(0, 'rgba(0,160,255,0.22)');
+  centerGlow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = centerGlow;
+  ctx.fillRect(0, 0, W, H);
+
+  // Draw 3 silhouette fighters
+  const fighters = [
+    { x: W*0.22, scale: 1.1, color: '#ff3300', eyeColor: '#ff6600' },
+    { x: W*0.50, scale: 1.5, color: '#050505', eyeColor: '#00ccff' },  // main hero
+    { x: W*0.78, scale: 1.1, color: '#220033', eyeColor: '#aa00ff' },
+  ];
+
+  fighters.forEach(f => {
+    ctx.save();
+    ctx.translate(f.x, H * 0.78);
+    ctx.scale(f.scale, f.scale);
+
+    ctx.fillStyle = f.color;
+    // Body
+    ctx.beginPath();
+    ctx.ellipse(0, -55, 22, 38, 0, 0, Math.PI*2);
+    ctx.fill();
+    // Head
+    ctx.beginPath();
+    ctx.arc(0, -103, 21, 0, Math.PI*2);
+    ctx.fill();
+    // Legs
+    [-12, 8].forEach(lx => {
+      ctx.beginPath();
+      ctx.moveTo(lx, -18);
+      ctx.quadraticCurveTo(lx - 4, 20, lx - 5, 60);
+      ctx.lineTo(lx + 6, 60);
+      ctx.quadraticCurveTo(lx + 4, 20, lx + 8, -18);
+      ctx.fill();
+    });
+    // Sword
+    ctx.save();
+    ctx.rotate(-0.5);
+    const blade = ctx.createLinearGradient(20, -20, 120, -100);
+    blade.addColorStop(0, f.eyeColor);
+    blade.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = blade;
+    ctx.beginPath();
+    ctx.moveTo(20, -18); ctx.lineTo(125, -105); ctx.lineTo(127, -101); ctx.lineTo(22, -14);
+    ctx.fill();
+    ctx.restore();
+    // Eye
+    const eyeG = ctx.createRadialGradient(5, -103, 1, 5, -103, 10);
+    eyeG.addColorStop(0, f.eyeColor);
+    eyeG.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = eyeG;
+    ctx.beginPath();
+    ctx.arc(5, -103, 9, 0, Math.PI*2);
+    ctx.fill();
+
+    ctx.restore();
+  });
+
+  // VS text between fighters
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#334455';
+  ctx.font = 'bold 22px monospace';
+  ctx.fillText('VS', W * 0.35, H * 0.38);
+  ctx.fillText('VS', W * 0.65, H * 0.38);
+  ctx.restore();
+
+  // Main title — SHADOW RONIN
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.shadowColor = '#00aaff';
+  ctx.shadowBlur = 40;
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 86px "Courier New", monospace';
+  ctx.fillText('SHADOW RONIN', W/2, 110);
+  ctx.shadowColor = '#00ccff';
+  ctx.shadowBlur = 16;
+  ctx.fillStyle = '#00ccff';
+  ctx.font = 'bold 86px "Courier New", monospace';
+  // Outline style
+  ctx.strokeStyle = '#00ccff';
+  ctx.lineWidth = 2;
+  ctx.strokeText('SHADOW RONIN', W/2, 110);
+  ctx.restore();
+
+  // Subtitle
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#aabbcc';
+  ctx.font = '24px monospace';
+  ctx.fillText('FIGHTING  RPG', W/2, 148);
+  ctx.restore();
+
+  // Feature pills
+  const pills = ['290+ SKINS', '15 CHAPTERS', '6 CHARACTERS', 'DEEP COMBAT'];
+  ctx.save();
+  ctx.textAlign = 'center';
+  pills.forEach((text, i) => {
+    const px = W * 0.14 + i * (W * 0.245);
+    const py = H - 45;
+    ctx.fillStyle = 'rgba(0,50,80,0.8)';
+    ctx.beginPath();
+    ctx.roundRect(px - 70, py - 14, 140, 28, 6);
+    ctx.fill();
+    ctx.strokeStyle = '#00ccff';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = '#00ccff';
+    ctx.font = 'bold 12px monospace';
+    ctx.fillText(text, px, py + 5);
+  });
+  ctx.restore();
+
+  // Free to play badge
+  ctx.save();
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#22aa44';
+  ctx.font = 'bold 14px monospace';
+  ctx.fillText('FREE TO PLAY', 20, H - 15);
+  ctx.restore();
+}
+
+// ── Init ────────────────────────────────────────────────────────
+const iconCanvas = document.getElementById('iconCanvas');
+const featureCanvas = document.getElementById('featureCanvas');
+drawIcon(iconCanvas);
+drawFeature(featureCanvas);
+
+function downloadCanvas(canvas, filename) {
+  canvas.toBlob(blob => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }, 'image/png');
+}
+
+function downloadIcon() { downloadCanvas(iconCanvas, 'shadow-ronin-icon-512.png'); }
+function downloadFeature() { downloadCanvas(featureCanvas, 'shadow-ronin-feature-1024x500.png'); }
+</script>
+</body>
+</html>

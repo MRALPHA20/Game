@@ -9,7 +9,7 @@ import Renderer from '../core/Renderer.js';
 
 export default class TutorialScene {
   game: any;
-  state: 'intro' | 'movement' | 'combat' | 'dodge' | 'parry' | 'complete' = 'intro';
+  state: 'intro' | 'movement' | 'combat' | 'dodge' | 'parry' | 'specials' | 'gacha_intro' | 'missions_intro' | 'complete' = 'intro';
   step: number = 0;
   player!: Fighter;
   dummy!: Fighter;
@@ -103,8 +103,20 @@ export default class TutorialScene {
             this._dummyAutoAttack(dt);
             this._checkHits();
             if (this.taskProgress >= this.taskGoal) {
-                this._completeTutorial();
+                this._startSpecialsTutorial();
             }
+            break;
+
+        case 'specials':
+            this._handleCombatInput(input, dt);
+            this._checkHits();
+            if (this.taskProgress >= this.taskGoal) {
+                this._startGachaIntro();
+            }
+            break;
+
+        case 'gacha_intro':
+            // Purely dialogue — tap to advance, then complete
             break;
     }
 
@@ -140,6 +152,45 @@ export default class TutorialScene {
     ]);
   }
 
+  _startSpecialsTutorial() {
+    this.state = 'specials';
+    this.taskProgress = 0;
+    this.taskGoal = 1;
+    // Restore dummy HP so the special can be demonstrated
+    this.dummy._health.hp = this.dummy._health.maxHp;
+    dialogue.start([
+        { speaker: 'Shadow Master', text: 'Enough basics. Your Chi is your true weapon.', side: 'right' },
+        { speaker: 'Shadow Master', text: 'Fill your Energy bar by fighting, then unleash a SPECIAL move!', side: 'right' },
+        { speaker: 'Shadow Master', text: 'Tap the Special button or press Q/E when the bar glows.', side: 'right' },
+        { speaker: 'Shadow Master', text: 'Use your Special once to prove your mastery.', side: 'right' },
+    ]);
+  }
+
+  _startGachaIntro() {
+    this.state = 'gacha_intro';
+    dialogue.start([
+        { speaker: 'Shadow Master', text: 'Well done, Ronin. But power alone is not enough.', side: 'right' },
+        { speaker: 'Shadow Master', text: 'The Shadow Summons awaits you.', side: 'right' },
+        { speaker: 'Shadow Master', text: 'Spend Gems at the SUMMONS gate to unlock new fighters with unique passives.', side: 'right' },
+        { speaker: 'Shadow Master', text: 'Every 90 pulls guarantees a Legendary. Wishlist a fighter to double your odds.', side: 'right' },
+    ], () => {
+        this._startMissionsIntro();
+    });
+  }
+
+  _startMissionsIntro() {
+    this.state = 'missions_intro';
+    dialogue.start([
+        { speaker: 'Shadow Master', text: 'One last thing, Ronin. Your journey is tracked.', side: 'right' },
+        { speaker: 'Shadow Master', text: 'Daily and Weekly Missions reward you for fighting, winning, and surviving.', side: 'right' },
+        { speaker: 'Shadow Master', text: 'Check the REWARDS tab from the main menu every day. Claim your earnings.', side: 'right' },
+        { speaker: 'Shadow Master', text: 'Login streaks grant bonus Gems. Miss a day and you lose your streak.', side: 'right' },
+        { speaker: 'Shadow Master', text: 'Now go. Honor awaits those who persist.', side: 'right' },
+    ], () => {
+        this._completeTutorial();
+    });
+  }
+
   _completeTutorial() {
     this.state = 'complete';
     dialogue.start([
@@ -164,6 +215,13 @@ export default class TutorialScene {
     if (input.consumeAction('light')) this.player.attackLight();
     if (input.consumeAction('dodge')) this.player.dodge('forward');
     if (input.isActionDown('block')) this.player.block();
+    // Special input (used in specials state)
+    if (this.state === 'specials') {
+      if (input.consumeAction('special1') || input.isKeyJustPressed('q') || input.isKeyJustPressed('e')) {
+        this.player.useSpecial(0);
+        this.taskProgress++;
+      }
+    }
     
     let move = 0;
     if (input.isActionDown('moveLeft')) move = -1;
@@ -207,7 +265,10 @@ export default class TutorialScene {
         const text = this.state === 'movement' ? 'MOVE LEFT/RIGHT' :
                      this.state === 'combat' ? `STRIKE MASTER (${this.taskProgress}/${this.taskGoal})` :
                      this.state === 'dodge' ? `DODGE ATTACKS (${this.taskProgress}/${this.taskGoal})` :
-                     this.state === 'parry' ? `PARRY ATTACKS (${this.taskProgress}/${this.taskGoal})` : '';
+                     this.state === 'parry' ? `PARRY ATTACKS (${this.taskProgress}/${this.taskGoal})` :
+                     this.state === 'specials' ? `USE A SPECIAL MOVE (${this.taskProgress}/${this.taskGoal})` :
+                     this.state === 'gacha_intro' ? 'TAP TO CONTINUE' :
+                     this.state === 'missions_intro' ? 'TAP TO CONTINUE' : '';
         r.drawText(text, r.W/2, 80, { size: 20, color: '#00ffff', style: 'bold' });
     }
 

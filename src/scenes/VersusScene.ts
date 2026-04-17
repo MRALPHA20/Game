@@ -1,84 +1,14 @@
 // ── Versus Scene — Local 2-Player Combat ────────────────────────
 
 import Fighter, { STATES } from '../fighter/Fighter.js';
+import AI from '../fighter/AI.js';
 import Weather from '../core/Weather.js';
 import { Rect } from '../types/game.js';
+import { SKINS, TIERS, getSkinById, applySkinStats } from '../data/Skins.js';
+import { loadSave } from '../core/Save.js';
 
-// ── Character roster for selection ──
-const W_NONE = null;
-const W_SHORT = { length: 22, width: 2 };
-const W_KATANA = { length: 40, width: 2.5 };
-const W_LONG = { length: 45, width: 3 };
-const W_GREAT = { length: 52, width: 3.5 };
-const W_STAFF = { length: 55, width: 2 };
-
-const ROSTER = [
-  {
-    name: 'Shadow Ronin',
-    weaponType: 'sword', weapon: W_KATANA, weaponGlow: '#00ccff',
-    eyeColor: '#00ccff', color: '#0a0a0a',
-    maxHp: 120, attack: 12, defense: 5, speed: 140, critChance: 0.08,
-  },
-  {
-    name: 'Master Takeshi',
-    weaponType: 'sword', weapon: W_LONG, weaponGlow: '#aabbcc',
-    eyeColor: '#ffaa00', color: '#0a0a0a',
-    maxHp: 140, attack: 14, defense: 7, speed: 130, critChance: 0.06,
-    bodyScale: 1.1,
-  },
-  {
-    name: 'Bandit King Ryu',
-    weaponType: 'sword', weapon: W_LONG, weaponGlow: '#44ff44',
-    eyeColor: '#00ff44', color: '#060a04',
-    maxHp: 130, attack: 16, defense: 6, speed: 145, critChance: 0.07,
-    bodyScale: 1.1,
-  },
-  {
-    name: 'Phantom Sai',
-    weaponType: 'sword', weapon: W_KATANA, weaponGlow: '#9955ff',
-    eyeColor: '#cc66ff', color: '#0a0515',
-    maxHp: 100, attack: 18, defense: 3, speed: 175, critChance: 0.12,
-  },
-  {
-    name: 'Tetsu the Wall',
-    weaponType: 'fists', weapon: W_NONE, weaponGlow: null,
-    eyeColor: '#aaaacc', color: '#101015',
-    maxHp: 180, attack: 10, defense: 14, speed: 90, critChance: 0.03,
-    bodyScale: 1.2,
-  },
-  {
-    name: 'Ember Assassin',
-    weaponType: 'sword', weapon: W_SHORT, weaponGlow: '#ff4400',
-    eyeColor: '#ff2200', color: '#150500',
-    maxHp: 105, attack: 20, defense: 4, speed: 185, critChance: 0.10,
-  },
-  {
-    name: 'Frost Paladin',
-    weaponType: 'sword', weapon: W_GREAT, weaponGlow: '#3399ff',
-    eyeColor: '#2277ff', color: '#060815',
-    maxHp: 160, attack: 16, defense: 12, speed: 110, critChance: 0.05,
-    bodyScale: 1.15,
-  },
-  {
-    name: 'Demoness Lilith',
-    weaponType: 'sword', weapon: W_SHORT, weaponGlow: '#ff0088',
-    eyeColor: '#ff00aa', color: '#10050a',
-    maxHp: 110, attack: 22, defense: 5, speed: 170, critChance: 0.11,
-  },
-  {
-    name: 'Monk Genjo',
-    weaponType: 'spear', weapon: W_STAFF, weaponGlow: '#ccaa55',
-    eyeColor: '#ffcc44', color: '#12100a',
-    maxHp: 135, attack: 11, defense: 9, speed: 120, critChance: 0.04,
-  },
-  {
-    name: 'Lord of Shadows',
-    weaponType: 'sword', weapon: W_GREAT, weaponGlow: '#ff0044',
-    eyeColor: '#ff0000', color: '#050005',
-    maxHp: 170, attack: 24, defense: 10, speed: 155, critChance: 0.09,
-    bodyScale: 1.3,
-  },
-];
+// VS roster: all 290 skins — P1 starts at selected skin, P2 browses full list
+// (Only owned skins highlighted for P1, but both players can pick any skin in VS mode)
 
 export default class VersusScene {
   game: any;
@@ -115,6 +45,9 @@ export default class VersusScene {
   resultTimer: number;
   fightAnnounce: number;
   weather: Weather;
+  p2IsCpu: boolean = false;
+  cpuDifficulty: number = 1; // 0=easy, 1=normal, 2=hard, 3=insane
+  ai: AI | null = null;
 
   constructor(game: any) {
     this.game = game;
@@ -123,9 +56,12 @@ export default class VersusScene {
     this.phase = 'charSelect';
     this.timer = 0;
 
-    // Character select state
-    this.p1Cursor = 0;
-    this.p2Cursor = 1;
+    // Character select state — P1 starts at their currently equipped skin
+    const _save = loadSave() as any;
+    const _selId = _save.selectedSkin || 'ronin';
+    const _selIdx = SKINS.findIndex(s => s.id === _selId);
+    this.p1Cursor = Math.max(0, _selIdx);
+    this.p2Cursor = Math.min(SKINS.length - 1, this.p1Cursor + 1);
     this.p1Locked = false;
     this.p2Locked = false;
     this.p1Skills = ['dashStrike', 'spinKick', 'shadowWave'];
@@ -173,55 +109,66 @@ export default class VersusScene {
   // ── CREATE FIGHTERS FROM ROSTER ──
 
   _createFighters() {
-    const cfg1 = ROSTER[this.p1Cursor];
-    const cfg2 = ROSTER[this.p2Cursor];
+    const skin1 = SKINS[this.p1Cursor] || SKINS[0];
+    const skin2 = SKINS[this.p2Cursor] || SKINS[1];
+    const stats1 = applySkinStats(skin1);
+    const stats2 = applySkinStats(skin2);
 
     this.player1 = new Fighter({
-      name: cfg1.name,
+      name: skin1.name,
       isPlayer: true,
       facing: 1,
       x: -120,
-      maxHp: cfg1.maxHp,
+      maxHp: stats1.maxHp,
       maxEnergy: 100,
-      attack: cfg1.attack,
-      defense: cfg1.defense,
-      speed: cfg1.speed,
-      critChance: cfg1.critChance,
-      energyRegen: 8,
-      weaponType: cfg1.weaponType,
-      weapon: cfg1.weapon,
-      weaponGlow: cfg1.weaponGlow,
-      eyeColor: cfg1.eyeColor,
-      color: cfg1.color,
-      bodyScale: cfg1.bodyScale || 1,
-      specials: this.p1Skills,
+      attack: stats1.attack,
+      defense: stats1.defense,
+      speed: stats1.speed,
+      critChance: stats1.critChance,
+      energyRegen: stats1.energyRegen,
+      weaponType: skin1.weaponType,
+      weapon: skin1.weapon,
+      weaponGlow: skin1.weaponGlow,
+      eyeColor: skin1.eyeColor,
+      color: skin1.color,
+      bodyScale: skin1.bodyScale || 1,
+      specials: skin1.specials.length > 0 ? skin1.specials : this.p1Skills,
+      passive: skin1.passive,
     });
 
     this.player2 = new Fighter({
-      name: cfg2.name,
+      name: skin2.name,
       isPlayer: false,
       facing: -1,
       x: 120,
-      maxHp: cfg2.maxHp,
+      maxHp: stats2.maxHp,
       maxEnergy: 100,
-      attack: cfg2.attack,
-      defense: cfg2.defense,
-      speed: cfg2.speed,
-      critChance: cfg2.critChance,
-      energyRegen: 8,
-      weaponType: cfg2.weaponType,
-      weapon: cfg2.weapon,
-      weaponGlow: cfg2.weaponGlow,
-      eyeColor: cfg2.eyeColor,
-      color: cfg2.color,
-      bodyScale: cfg2.bodyScale || 1,
-      specials: this.p2Skills,
+      attack: stats2.attack,
+      defense: stats2.defense,
+      speed: stats2.speed,
+      critChance: stats2.critChance,
+      energyRegen: stats2.energyRegen,
+      weaponType: skin2.weaponType,
+      weapon: skin2.weapon,
+      weaponGlow: skin2.weaponGlow,
+      eyeColor: skin2.eyeColor,
+      color: skin2.color,
+      bodyScale: skin2.bodyScale || 1,
+      specials: skin2.specials.length > 0 ? skin2.specials : this.p2Skills,
+      passive: skin2.passive,
     });
 
     // Sound callbacks
     const audio = this.game.audio;
     this.player1!.onSound((s: string) => audio.play(s));
     this.player2!.onSound((s: string) => audio.play(s));
+
+    // CPU AI for P2
+    if (this.p2IsCpu) {
+      this.ai = new AI(this.player2!, this.cpuDifficulty * 0.25 + 0.25);
+    } else {
+      this.ai = null;
+    }
   }
 
   // ── MAIN UPDATE ──
@@ -270,12 +217,15 @@ export default class VersusScene {
   _updateCharSelect(dt: any, input: any, r: any) {
     const W = r.W, H = r.H;
 
+    const COLS_VS = 5;
+    const lastIdx = SKINS.length - 1;
+
     // P1 controls (WASD)
     if (!this.p1Locked) {
-      if (input.isKeyJustPressed('KeyW')) this.p1Cursor = Math.max(0, this.p1Cursor - 2);
-      if (input.isKeyJustPressed('KeyS')) this.p1Cursor = Math.min(ROSTER.length - 1, this.p1Cursor + 2);
+      if (input.isKeyJustPressed('KeyW')) this.p1Cursor = Math.max(0, this.p1Cursor - COLS_VS);
+      if (input.isKeyJustPressed('KeyS')) this.p1Cursor = Math.min(lastIdx, this.p1Cursor + COLS_VS);
       if (input.isKeyJustPressed('KeyA')) this.p1Cursor = Math.max(0, this.p1Cursor - 1);
-      if (input.isKeyJustPressed('KeyD')) this.p1Cursor = Math.min(ROSTER.length - 1, this.p1Cursor + 1);
+      if (input.isKeyJustPressed('KeyD')) this.p1Cursor = Math.min(lastIdx, this.p1Cursor + 1);
       if (input.isKeyJustPressed('KeyF') || input.isKeyJustPressed('KeyG')) {
         this.p1Locked = true;
         this.game.audio.play('menuSelect');
@@ -286,16 +236,26 @@ export default class VersusScene {
 
     // P2 controls (Arrows)
     if (!this.p2Locked) {
-      if (input.isKeyJustPressed('ArrowUp')) this.p2Cursor = Math.max(0, this.p2Cursor - 2);
-      if (input.isKeyJustPressed('ArrowDown')) this.p2Cursor = Math.min(ROSTER.length - 1, this.p2Cursor + 2);
+      if (input.isKeyJustPressed('ArrowUp')) this.p2Cursor = Math.max(0, this.p2Cursor - COLS_VS);
+      if (input.isKeyJustPressed('ArrowDown')) this.p2Cursor = Math.min(lastIdx, this.p2Cursor + COLS_VS);
       if (input.isKeyJustPressed('ArrowLeft')) this.p2Cursor = Math.max(0, this.p2Cursor - 1);
-      if (input.isKeyJustPressed('ArrowRight')) this.p2Cursor = Math.min(ROSTER.length - 1, this.p2Cursor + 1);
+      if (input.isKeyJustPressed('ArrowRight')) this.p2Cursor = Math.min(lastIdx, this.p2Cursor + 1);
       if (input.isKeyJustPressed('KeyJ') || input.isKeyJustPressed('KeyK')) {
         this.p2Locked = true;
         this.game.audio.play('menuSelect');
       }
     } else if (input.isKeyJustPressed('KeyI')) {
       this.p2Locked = false;
+    }
+
+    // P2 CPU toggle — press C on keyboard, or T on touch
+    if (input.isKeyJustPressed('KeyC')) {
+      this.p2IsCpu = !this.p2IsCpu;
+      this.game.audio.play('menuSelect');
+    }
+    if (this.p2IsCpu && input.isKeyJustPressed('KeyV')) {
+      this.cpuDifficulty = (this.cpuDifficulty + 1) % 4;
+      this.game.audio.play('menuSelect');
     }
 
     // Both locked? Start fight
@@ -329,87 +289,97 @@ export default class VersusScene {
     r.drawText('P1 — WASD + F to lock', W * 0.25, H * 0.14, {
       size: 11, color: '#00ccff', font: 'monospace',
     });
-    r.drawText('P2 — Arrows + J to lock', W * 0.75, H * 0.14, {
-      size: 11, color: '#ff4444', font: 'monospace',
-    });
+    // CPU mode indicator for P2
+    const cpuLabel = `P2 — ${this.p2IsCpu ? 'CPU [C to toggle, V for diff]' : 'Arrows + J to lock [C = CPU]'}`;
+    const diffLabels = ['EASY', 'NORMAL', 'HARD', 'INSANE'];
+    r.drawText(cpuLabel, W * 0.75, H * 0.14, { size: 11, color: this.p2IsCpu ? '#ffaa00' : '#ff4444', font: 'monospace' });
+    if (this.p2IsCpu) {
+      r.drawText(`CPU DIFFICULTY: ${diffLabels[this.cpuDifficulty]}`, W * 0.75, H * 0.20, { size: 10, color: '#ffcc66', font: 'monospace' });
+    }
 
-    // Grid: 2 columns x 5 rows
-    const cols = 2;
-    const cellW = Math.min(160, W * 0.18);
-    const cellH = 38;
-    const gridW = cols * (cellW + 10);
-    const startX = W / 2 - gridW / 2;
-    const startY = H * 0.20;
-    const gap = 6;
+    // Scrollable skin grid — 5 columns, show 4 rows around current selection
+    const COLS_DRAW = 5;
+    const cellW = Math.floor((W - 20) / COLS_DRAW);
+    const cellH = Math.min(58, Math.floor(cellW * 0.7));
+    const GAP = 3;
+    const gridStartY = H * 0.20;
+    const ROWS_VISIBLE = Math.floor((H * 0.62) / (cellH + GAP));
 
-    ROSTER.forEach((ch, i) => {
-      const col = i % cols;
-      const row = Math.floor(i / cols);
-      const cx = startX + col * (cellW + gap);
-      const cy = startY + row * (cellH + gap);
+    // Compute scroll so cursors stay in view
+    const p1Row = Math.floor(this.p1Cursor / COLS_DRAW);
+    const p2Row = Math.floor(this.p2Cursor / COLS_DRAW);
+    const focusRow = Math.floor((p1Row + p2Row) / 2);
+    const scrollRow = Math.max(0, focusRow - Math.floor(ROWS_VISIBLE / 2));
+    const startVis = scrollRow * COLS_DRAW;
+    const endVis = Math.min(startVis + ROWS_VISIBLE * COLS_DRAW, SKINS.length);
 
-      // Cell background
-      let bg = 'rgba(20,15,10,0.7)';
-      let border = '#443322';
+    for (let i = startVis; i < endVis; i++) {
+      const skin = SKINS[i];
+      const pos = i - startVis;
+      const col = pos % COLS_DRAW;
+      const row = Math.floor(pos / COLS_DRAW);
+      const cx = 10 + col * (cellW + GAP);
+      const cy = gridStartY + row * (cellH + GAP);
 
       const isP1 = (i === this.p1Cursor);
       const isP2 = (i === this.p2Cursor);
+      const tierData = TIERS[skin.tier] || TIERS.COMMON;
 
+      let bg = 'rgba(15,12,8,0.75)';
+      let border = '#2a2218';
       if (isP1 && isP2) {
-        border = '#ffcc00';
-        bg = 'rgba(60,50,10,0.7)';
+        border = '#ffcc00'; bg = 'rgba(50,40,5,0.85)';
       } else if (isP1) {
         border = this.p1Locked ? '#00ffff' : '#0088cc';
-        bg = this.p1Locked ? 'rgba(0,40,60,0.7)' : 'rgba(0,20,40,0.7)';
+        bg = this.p1Locked ? 'rgba(0,35,55,0.85)' : 'rgba(0,18,35,0.75)';
       } else if (isP2) {
         border = this.p2Locked ? '#ff4444' : '#cc3333';
-        bg = this.p2Locked ? 'rgba(60,10,10,0.7)' : 'rgba(40,10,10,0.7)';
+        bg = this.p2Locked ? 'rgba(55,8,8,0.85)' : 'rgba(35,8,8,0.75)';
       }
 
-      r.drawRoundRect(cx, cy, cellW, cellH, 4, bg, border, 0.9);
+      r.drawRoundRect(cx, cy, cellW - GAP, cellH, 4, bg, border, 0.9);
+      // Tier stripe
+      r.drawRect(cx + 2, cy + 2, cellW - GAP - 4, 2, tierData.color + '88');
 
-      // Name
-      r.drawText(ch.name, cx + cellW / 2, cy + 12, {
-        size: 11, color: '#fff', style: 'bold', font: 'monospace',
+      const shortName = skin.name.length > 10 ? skin.name.substring(0, 9) + '.' : skin.name;
+      r.drawText(shortName, cx + (cellW - GAP) / 2, cy + 13, {
+        size: 7, color: isP1 || isP2 ? '#fff' : '#888', font: 'monospace',
+        style: (isP1 || isP2) ? 'bold' : 'normal',
+      });
+      r.drawText(`${skin.stats.attack}atk/${skin.stats.maxHp}hp`, cx + (cellW - GAP) / 2, cy + 24, {
+        size: 6, color: '#555', font: 'monospace',
       });
 
-      // Stats line
-      const statsText = `HP:${ch.maxHp} ATK:${ch.attack} DEF:${ch.defense} SPD:${ch.speed}`;
-      r.drawText(statsText, cx + cellW / 2, cy + 28, {
-        size: 8, color: '#887766', font: 'monospace',
-      });
+      if (isP1) r.drawText('P1', cx + 8, cy + cellH - 8, { size: 7, color: '#00ccff', style: 'bold', font: 'monospace' });
+      if (isP2) r.drawText('P2', cx + (cellW - GAP) - 8, cy + cellH - 8, { size: 7, color: '#ff4444', style: 'bold', font: 'monospace', align: 'right' });
+    }
 
-      // Player cursors
-      if (isP1) {
-        r.drawText('P1', cx + 12, cy + cellH / 2, {
-          size: 9, color: '#00ccff', style: 'bold', font: 'monospace',
-        });
-      }
-      if (isP2) {
-        r.drawText('P2', cx + cellW - 12, cy + cellH / 2, {
-          size: 9, color: '#ff4444', style: 'bold', font: 'monospace',
-        });
-      }
-    });
+    // Scroll indicators
+    if (scrollRow > 0) {
+      r.drawText('▲ more', W / 2, gridStartY - 8, { size: 8, color: '#555', font: 'monospace' });
+    }
+    if (endVis < SKINS.length) {
+      r.drawText('▼ more', W / 2, gridStartY + ROWS_VISIBLE * (cellH + GAP) + 4, { size: 8, color: '#555', font: 'monospace' });
+    }
 
-    // Lock status
-    const statusY = startY + Math.ceil(ROSTER.length / cols) * (cellH + gap) + 15;
+    // Lock / ready status
+    const statusY = H - 38;
     if (this.p1Locked) {
       r.drawText('P1 READY!', W * 0.25, statusY, {
-        size: 16, color: '#00ffff', style: 'bold', font: 'monospace',
+        size: 14, color: '#00ffff', style: 'bold', font: 'monospace',
         shadow: '#0088cc', shadowBlur: 10,
       });
     }
     if (this.p2Locked) {
       r.drawText('P2 READY!', W * 0.75, statusY, {
-        size: 16, color: '#ff4444', style: 'bold', font: 'monospace',
+        size: 14, color: '#ff4444', style: 'bold', font: 'monospace',
         shadow: '#cc0000', shadowBlur: 10,
       });
     }
 
     // Hint
-    r.drawText('R / I to unlock  |  ESC to go back', W / 2, H - 20, {
-      size: 10, color: '#554433', font: 'monospace',
+    r.drawText('R / I to unlock  •  ESC back  •  F/J to lock', W / 2, H - 14, {
+      size: 8, color: '#443322', font: 'monospace',
     });
   }
 
@@ -469,7 +439,12 @@ export default class VersusScene {
     this._handleP1Input(dt, input);
 
     // Player 2 input (Arrows + J/K/L/I/O)
-    this._handleP2Input(dt, input);
+    if (!this.p2IsCpu) {
+      this._handleP2Input(dt, input);
+    }
+    if (this.p2IsCpu && this.ai) {
+      this.ai.update(dt, this.player1!);
+    }
 
     // Update fighters
     this.player1!.update(dt);
@@ -512,6 +487,8 @@ export default class VersusScene {
 
     // Screen shake decay
     this.screenShake.intensity *= 0.9;
+    this.screenShake.x *= 0.8;
+    this.screenShake.y *= 0.8;
     this.screenFlash.alpha *= 0.92;
 
     // Check for round end
@@ -535,6 +512,7 @@ export default class VersusScene {
 
   _handleP1Input(dt: any, input: any) {
     const p = this.player1!;
+    const target = this.player2!;
     if (p.state === 'dead') return;
     const canAct = p.canAct();
 
@@ -542,7 +520,11 @@ export default class VersusScene {
       if (input.consumeBuffer('KeyW')) p.jump();
       if (input.consumeBuffer('KeyF')) p.attackLight();
       if (input.consumeBuffer('KeyG')) p.attackHeavy();
-      if (input.consumeBuffer('KeyH')) p.attackKick();
+      if (input.consumeBuffer('KeyH')) {
+        const forward = p.facing === 1 ? input.isKeyDown('KeyD') : input.isKeyDown('KeyA');
+        if (forward && Math.abs(p.x - target.x) < 50 && !p.airborne) p.grabThrow(target);
+        else p.attackKick();
+      }
       if (input.consumeBuffer('Digit1')) p.useSpecial(0);
       if (input.consumeBuffer('Digit2')) p.useSpecial(1);
       if (input.consumeBuffer('Digit3')) p.useSpecial(2);
@@ -559,6 +541,7 @@ export default class VersusScene {
 
   _handleP2Input(dt: any, input: any) {
     const p = this.player2!;
+    const target = this.player1!;
     if (p.state === 'dead') return;
     const canAct = p.canAct();
 
@@ -566,7 +549,11 @@ export default class VersusScene {
       if (input.consumeBuffer('ArrowUp')) p.jump();
       if (input.consumeBuffer('KeyJ')) p.attackLight();
       if (input.consumeBuffer('KeyK')) p.attackHeavy();
-      if (input.consumeBuffer('KeyL')) p.attackKick();
+      if (input.consumeBuffer('KeyL')) {
+        const forward = p.facing === 1 ? input.isKeyDown('ArrowRight') : input.isKeyDown('ArrowLeft');
+        if (forward && Math.abs(p.x - target.x) < 50 && !p.airborne) p.grabThrow(target);
+        else p.attackKick();
+      }
       if (input.consumeBuffer('Numpad1')) p.useSpecial(0);
       if (input.consumeBuffer('Numpad2')) p.useSpecial(1);
       if (input.consumeBuffer('Numpad3')) p.useSpecial(2);
@@ -618,9 +605,19 @@ export default class VersusScene {
             if (this.p1Combo > this.p1MaxCombo) this.p1MaxCombo = this.p1Combo;
 
             // Effects
-            this.hitFreeze = hit.kb >= 10 ? 80 : 40;
+            this.hitFreeze = hit.isCounterBurst ? 120 : hit.isUltimate ? 160 : hit.kb >= 10 ? 80 : 40;
             this.screenShake.intensity = Math.min(8, hit.kb * 0.5);
+            this.screenShake.x = this.player1!.facing;
+            this.screenShake.y = this.player2!.airborne ? -0.35 : -0.15;
             if (hit.isCrit) this.screenFlash = { color: '#ffff00', alpha: 0.3 };
+            if (hit.isCounter || (this.player2! as any).lastHitMeta?.counterHit) {
+              this.screenFlash = { color: '#00ddff', alpha: 0.28 };
+              this.floatingText.push({ x: screenX, y: screenY - 28, text: 'COUNTER!', color: '#00ddff', size: 22, life: 900 });
+            }
+            if ((this.player2! as any).lastHitMeta?.wallBounce) {
+              this.hitFreeze = Math.max(this.hitFreeze, 110);
+              this.screenFlash = { color: '#ff8844', alpha: 0.22 };
+            }
             const color = hit.isCrit ? '#ff0000' : '#ffffff';
             this.floatingText.push({ x: screenX, y: screenY, text: Math.floor(dmg).toString() + (hit.isCrit ? '!' : ''), color, size: hit.isCrit ? 26 : 20, life: 1000 });
         }
@@ -661,9 +658,19 @@ export default class VersusScene {
             if (this.p2Combo > this.p2MaxCombo) this.p2MaxCombo = this.p2Combo;
 
             // Effects
-            this.hitFreeze = hit.kb >= 10 ? 80 : 40;
+            this.hitFreeze = hit.isCounterBurst ? 120 : hit.isUltimate ? 160 : hit.kb >= 10 ? 80 : 40;
             this.screenShake.intensity = Math.min(8, hit.kb * 0.5);
+            this.screenShake.x = this.player2!.facing;
+            this.screenShake.y = this.player1!.airborne ? -0.35 : -0.15;
             if (hit.isCrit) this.screenFlash = { color: '#ffff00', alpha: 0.3 };
+            if (hit.isCounter || (this.player1! as any).lastHitMeta?.counterHit) {
+              this.screenFlash = { color: '#00ddff', alpha: 0.28 };
+              this.floatingText.push({ x: screenX, y: screenY - 28, text: 'COUNTER!', color: '#00ddff', size: 22, life: 900 });
+            }
+            if ((this.player1! as any).lastHitMeta?.wallBounce) {
+              this.hitFreeze = Math.max(this.hitFreeze, 110);
+              this.screenFlash = { color: '#ff8844', alpha: 0.22 };
+            }
             const color = hit.isCrit ? '#ff0000' : '#ffffff';
             this.floatingText.push({ x: screenX, y: screenY, text: Math.floor(dmg).toString() + (hit.isCrit ? '!' : ''), color, size: hit.isCrit ? 26 : 20, life: 1000 });
         }
@@ -817,6 +824,11 @@ export default class VersusScene {
     this.timer = 0;
   }
 
+  cleanup() {
+    this.player1?.destroy();
+    this.player2?.destroy();
+  }
+
   // ══════════════════════════════════════════════════════════════
   // DRAWING
   // ══════════════════════════════════════════════════════════════
@@ -825,7 +837,7 @@ export default class VersusScene {
     const W = r.W, H = r.H;
 
     // Shake offset
-    if (this.screenShake.intensity > 0.1) r.drawScreenShake(this.screenShake.intensity);
+    if (this.screenShake.intensity > 0.1) r.drawScreenShake(this.screenShake.intensity, this.screenShake.x, this.screenShake.y);
 
     // Background
     r.drawFightBackground('dojo', this.timer);

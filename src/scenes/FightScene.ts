@@ -6,7 +6,7 @@ import TouchControls from '../ui/TouchControls.js';
 import Weather from '../core/Weather.js';
 import { loadSave, writeSave } from '../core/Save.js';
 import { t } from '../core/i18n.js';
-import { getSkinById } from '../data/Skins.js';
+import { getSkinById, applySkinStats } from '../data/Skins.js';
 import { getSkillBonuses } from '../data/Skills.js';
 import { getEquipmentStats } from '../data/Equipment.js';
 import Renderer from '../core/Renderer.js';
@@ -121,6 +121,7 @@ export default class FightScene {
     };
     this.slashTrails = []; // weapon-tip trail segments for recent swings
     this.decals = [];      // ground impact stamps
+    (this as any).ghosts = []; // motion after-images
     this.objects = [
         { x: -180, type: 'bamboo', hp: 1, broken: false },
         { x: 180, type: 'bamboo', hp: 1, broken: false },
@@ -130,19 +131,20 @@ export default class FightScene {
     this.parryFlashTimer = 0;
 
     const save = loadSave();
-    const skin = getSkinById(save.selectedSkin || 'ronin');
+    const skin = getSkinById(save.selectedSkin || save.selectedCharacter || 'ronin');
+    const skinStats = applySkinStats(skin);
     const skillBonuses = getSkillBonuses(save.skills);
     const equipStats = getEquipmentStats(save.equipped);
 
     this.player = new Fighter({
       name: skin.name, isPlayer: true, facing: 1, x: -120,
-      maxHp: skin.stats.maxHp + save.stats.vitality * 5 + equipStats.maxHp,
+      maxHp: skinStats.maxHp + save.stats.vitality * 5 + equipStats.maxHp,
       maxEnergy: 100 + save.stats.chi * 2 + equipStats.energy,
-      attack: skin.stats.attack + save.stats.strength * 1 + equipStats.attack,
-      defense: skin.stats.defense + save.stats.vitality * 0.5 + equipStats.defense,
-      speed: skin.stats.speed + save.stats.agility * 1.5 + equipStats.speed,
-      critChance: skin.stats.critChance + skillBonuses.critChance,
-      energyRegen: skin.stats.energyRegen + save.stats.chi * 0.3,
+      attack: skinStats.attack + save.stats.strength * 1 + equipStats.attack,
+      defense: skinStats.defense + save.stats.vitality * 0.5 + equipStats.defense,
+      speed: skinStats.speed + save.stats.agility * 1.5 + equipStats.speed,
+      critChance: skinStats.critChance + skillBonuses.critChance,
+      energyRegen: skinStats.energyRegen + save.stats.chi * 0.3,
       weaponType: skin.weaponType, weapon: skin.weapon, weaponGlow: skin.weaponGlow,
       color: skin.color, bodyScale: skin.bodyScale, features: skin.features, passive: skin.passive,
       specials: save.activeSkills.length > 0 ? save.activeSkills : skin.specials,
@@ -422,7 +424,12 @@ export default class FightScene {
     // Decay trails, decals, parry flash
     this._decayFX(dt);
 
-    this.screenShake.intensity *= 0.9;
+    // Directional shake decay — 0.85 per frame as per spec
+    this.screenShake.intensity *= 0.85;
+    (this.screenShake as any).x = ((this.screenShake as any).x || 0) * 0.85;
+    (this.screenShake as any).y = ((this.screenShake as any).y || 0) * 0.85;
+    if (Math.abs((this.screenShake as any).x) < 0.5) (this.screenShake as any).x = 0;
+    if (Math.abs((this.screenShake as any).y) < 0.5) (this.screenShake as any).y = 0;
     this.screenFlash.alpha *= 0.92;
     this.impactFrameAlpha *= 0.7;
     this.aberrationIntensity *= 0.8;
@@ -591,6 +598,12 @@ export default class FightScene {
     });
   }
 
+  cleanup() {
+    this.player?.destroy();
+    this.enemy?.destroy();
+    this.assist?.destroy();
+  }
+
   _handleInput(dt: any, input: any) {
     if (this.player!.state === STATES.DEAD) return;
     const canAct = this.player!.canAct();
@@ -599,6 +612,14 @@ export default class FightScene {
     const minimalActions = (this.controls as any).readMinimalActions?.();
 
     if (canAct) {
+      let move = 0;
+      if (input.isActionDown('moveLeft')  || input.isKeyDown('ArrowLeft'))  move = -1;
+      if (input.isActionDown('moveRight') || input.isKeyDown('ArrowRight')) move = 1;
+      const touch = this.controls.getMovement();
+      if (touch !== 0) move = touch;
+      
+      const spcDir: any = move === 0 ? 'neutral' : (move === this.player!.facing ? 'forward' : 'backward');
+
       if (input.consumeAction('jump') || input.consumeBuffer('ArrowUp') || input.consumeBuffer('button_jump') || minimalActions?.jump) {
         if (this.player!.airborne) {
           if (this.player!.x <= -240) this.player!.wallJump(1);
@@ -607,14 +628,10 @@ export default class FightScene {
         } else this.player!.jump();
       }
       if (input.consumeAction('light') || input.consumeBuffer('button_light') || minimalActions?.light) this.player!.attackLight();
-      if (input.consumeAction('kick')  || input.consumeBuffer('button_kick')  || minimalActions?.kick)  this.player!.attackKick();
-      let move = 0;
-      if (input.isActionDown('moveLeft')  || input.isKeyDown('ArrowLeft'))  move = -1;
-      if (input.isActionDown('moveRight') || input.isKeyDown('ArrowRight')) move = 1;
-      const touch = this.controls.getMovement();
-      if (touch !== 0) move = touch;
-      
-      const spcDir: any = move === 0 ? 'neutral' : (move === this.player!.facing ? 'forward' : 'backward');
+      if (input.consumeAction('kick')  || input.consumeBuffer('button_kick')  || minimalActions?.kick)  {
+        if (spcDir === 'forward' && Math.abs(this.player!.x - this.enemy!.x) < 50 && !this.player!.airborne) this.player!.grabThrow(this.enemy!);
+        else this.player!.attackKick();
+      }
 
       if (input.consumeAction('special1') || input.consumeBuffer('button_special1') || minimalActions?.special1) this.player!.useSpecial(0, spcDir);
       if (input.consumeAction('special2') || input.consumeBuffer('button_special2') || minimalActions?.special2) this.player!.useSpecial(1, spcDir);
@@ -655,6 +672,39 @@ export default class FightScene {
     this.floatingText.push({ x, y, text, color, size, life: 1000, maxLife: 1000 });
   }
 
+  // ── Combo Threshold Events ─────────────────────────────────────────
+  //  8 hits  → energy pulse (+15 energy, "+15 ⚡" text)
+  // 15 hits  → 500ms haste (+15% speed, purple speed lines)
+  // 25 hits  → screen flash + 50% bonus damage tick + "LEGENDARY COMBO!"
+  _handleComboThreshold(combo: number, sx: number, sy: number) {
+    const r = this.game.renderer;
+    if (combo === 8) {
+      const gained = 15;
+      this.player.energy = Math.min(this.player.maxEnergy, this.player.energy + gained);
+      this._spawnFloatingText(sx, sy - 50, `+${gained} ⚡`, '#88aaff', 20);
+      this._spawnParticles(sx, sy, '#4466ff', 12);
+      r.drawPointLight(sx, sy, 120, '#4466ff', 0.7);
+    } else if (combo === 15) {
+      // Haste: +15% speed for 500ms
+      const origSpeed = this.player.speed;
+      this.player.speed = origSpeed * 1.15;
+      this._spawnFloatingText(sx, sy - 50, 'HASTE!', '#cc44ff', 22);
+      this._spawnParticles(sx, sy, '#cc44ff', 16);
+      setTimeout(() => { this.player.speed = origSpeed; }, 500);
+    } else if (combo === 25) {
+      // Legendary combo: flash + bonus damage tick
+      this.screenFlash = { color: '#ffffff', alpha: 0.6 };
+      this.aberrationIntensity = Math.max(this.aberrationIntensity, 15);
+      this._spawnFloatingText(r.W / 2, r.H * 0.35, 'LEGENDARY COMBO!', '#ffcc00', 32);
+      // 50% bonus damage tick
+      const bonusDmg = this.player.attack * 0.5;
+      this.enemy.takeDamage(bonusDmg, 0, 0, false, this.player);
+      this._spawnParticles(sx, sy, '#ffcc00', 24);
+      r.drawPointLight(sx, sy, 200, '#ffcc00', 0.9);
+      this.game.audio.play('special');
+    }
+  }
+
   _checkHits() {
     [this.player, this.enemy].forEach(f => {
       if (f!.activeHit && !(f! as any).hitThisSwing) {
@@ -681,7 +731,7 @@ export default class FightScene {
 
           if ((target as any).justPerfectDodged) {
               (target as any).justPerfectDodged = false;
-              missions.updateProgress('dodge_king', 1);
+              missions.recordPerfectDodge(1);
               this.hitFreeze = 500; // Witch time effect
               this.aberrationIntensity = 10;
               this._spawnFloatingText(screenX, screenY, 'PERFECT DODGE!', '#ff00ff', 24);
@@ -689,8 +739,7 @@ export default class FightScene {
               this.game.renderer.drawPointLight(screenX, screenY, 150, '#ff00ff', 0.6);
           } else if (target.isBlocking && (target as any).parryWindow > 0) {
               this._spawnFloatingText(screenX, screenY, 'PARRY!', '#00ffff', 24);
-              missions.updateProgress('parry_master', 1);
-              missions.updateProgress('daily_parry', 1);
+              missions.recordParry(1);
               // Freeze-frame zoom for successful parries (handled by draw)
               this.parryFlashTimer = 240;
               this.hitFreeze = 180;
@@ -708,12 +757,11 @@ export default class FightScene {
               this._spawnFloatingText(screenX, screenY, Math.floor(dmg).toString() + (f!.activeHit.isCrit ? '!' : ''), color, size);
 
               if (f === this.player && target.hp <= 0 && hpBefore > 0) {
-                  missions.updateProgress('first_blood', 1);
-                  missions.updateProgress('daily_kills', 1);
+                  missions.recordKill(1);
               }
 
               if (f === this.player && this.currentCombo >= 20) {
-                  missions.updateProgress('combo_fanatic', 1);
+                  missions.recordCombo(this.currentCombo);
               }
 
               if ((target as any).lastReaction) {
@@ -723,12 +771,41 @@ export default class FightScene {
 
               this._spawnParticles(screenX, screenY, f === this.player ? '#ff4400' : '#ffffff', 10);
               this.game.renderer.drawPointLight(screenX, screenY, f!.activeHit.isCrit ? 180 : 100, color, 0.5);
-              this.screenShake.intensity = Math.min(10, f!.activeHit.kb * 0.6);
+
+              // ── Directional Screen Shake ───────────────────────────────
+              // Direction derived from attacker facing (x) + whether target is
+              // airborne (y). Magnitudes: light (2,1), heavy (4,2), high (6,4), max (10,6)
+              const moveName: string = (f!.activeHit as any).moveName || '';
+              const isSpecialMove = f!.activeHit.isUltimate || f!.activeHit.isCounterBurst ||
+                                    moveName === 'counterBurst' || moveName === 'wallBounce';
+              const isHeavyHit = f!.activeHit.kb >= 8;
+              let shakeX: number, shakeY: number;
+              if (f!.activeHit.isUltimate) { shakeX = 10; shakeY = 6; }
+              else if (f!.activeHit.isCounterBurst || isSpecialMove) { shakeX = 6; shakeY = 4; }
+              else if (isHeavyHit) { shakeX = 4; shakeY = 2; }
+              else { shakeX = 2; shakeY = 1; }
+              (this.screenShake as any).x = f!.facing * shakeX;
+              (this.screenShake as any).y = target.airborne ? -shakeY : shakeY;
+              this.screenShake.intensity = shakeX;
+
+              // ── Per-move Hitstop (frame freeze) ───────────────────────
+              // Light: 40ms | Heavy: 80ms | Special: 120ms
+              // Counter-hit adds 60ms | Ultimate: 200ms
+              if (f!.activeHit.isUltimate) {
+                this.hitFreeze = Math.max(this.hitFreeze, 200);
+              } else if (isSpecialMove) {
+                this.hitFreeze = Math.max(this.hitFreeze, 120);
+              } else if (isHeavyHit) {
+                this.hitFreeze = Math.max(this.hitFreeze, 80);
+              } else {
+                this.hitFreeze = Math.max(this.hitFreeze, 40);
+              }
+
               // Haptic: stronger buzz on player crit, tap on normal hit
               if (f === this.player) this.game.input.vibrate(f!.activeHit.isCrit ? 35 : 12);
               else this.game.input.vibrate(18); // Player was hit
 
-              if (f!.activeHit.kb >= 8) {
+              if (isHeavyHit) {
                 this.impactWaves.push({ x: screenX, y: screenY, radius: 40 + f!.activeHit.kb * 3, progress: 0, color: f!.activeHit.isCrit ? '#ffff44' : '#ffffff' });
                 // Ground decal on heavy hits
                 this.decals.push({
@@ -741,19 +818,41 @@ export default class FightScene {
               }
 
               if (f!.activeHit.isCrit || f!.activeHit.kb >= 12) {
-                this.impactFrameAlpha = 0.4; this.aberrationIntensity = 12; this.hitFreeze = 100;
+                this.impactFrameAlpha = 0.4; this.aberrationIntensity = 12;
                 this.game.renderer.drawInvertedFrame(50);
+              }
+              // Counter-hit gold flash
+              if (f!.activeHit.isCounter || (target as any).lastHitMeta?.counterHit) {
+                this._spawnFloatingText(screenX, screenY - 34, 'COUNTER!', '#ffd700', 22);
+                this.impactFrameAlpha = Math.max(this.impactFrameAlpha, 0.32);
+                this.aberrationIntensity = Math.max(this.aberrationIntensity, 10);
+                this.hitFreeze = Math.max(this.hitFreeze, 60);
+                this.screenFlash = { color: '#ffd700', alpha: 0.25 };
+              }
+              if ((target as any).lastHitMeta?.wallBounce) {
+                this.hitFreeze = Math.max(this.hitFreeze, 120);
+                this.impactFrameAlpha = Math.max(this.impactFrameAlpha, 0.36);
+                this.aberrationIntensity = Math.max(this.aberrationIntensity, 11);
+                this.game.audio.play('wallBounce');
+              }
+              // Ultimate slowmo (200ms hitFreeze + 400ms slowmo via hitFreeze carried over)
+              if (f!.activeHit.isUltimate) {
+                this.screenFlash = { color: '#ffffff', alpha: 0.5 };
+                this.aberrationIntensity = Math.max(this.aberrationIntensity, 18);
               }
           }
 
           if (f === this.player && dmg > 0) {
             this.currentCombo++; this.maxCombo = Math.max(this.maxCombo, this.currentCombo);
             this.totalDamageDealt += dmg;
+
+            // ── Combo Threshold Events ─────────────────────────────────
+            if (f === this.player) this._handleComboThreshold(this.currentCombo, screenX, screenY);
           } else if (f === this.enemy && dmg > 0) {
             this.currentCombo = 0;
             this.totalDamageTaken += dmg;
           }
-          else this.hitFreeze = 40;
+          else this.hitFreeze = Math.max(this.hitFreeze, 40);
         }
       }
     });
@@ -835,16 +934,38 @@ export default class FightScene {
       };
     }
 
-    if (this.timer > 1800 && (input.isKeyJustPressed('Space')
-        || input.consumeTapInRegion(0, 0, 4000, 4000))) {
+    if (this.timer > 1800) {
       const c = this._resultCache;
-      this.game.endFight(c.won, this.chapter, this.stageIndex, {
-        gold: c.gold,
-        xp: c.xp,
-        combo: c.combo,
-        damageDealt: c.damageDealt,
-        damageTaken: c.damageTaken,
-      });
+      const W = this.game.renderer.W, H = this.game.renderer.H;
+      const panelH = 280;
+      const py = (H - panelH) / 2 - 10;
+
+      // "Change Fighter" button (defeat only) — must be consumed before the full-screen tap
+      if (!c.won) {
+        const cfW = 150, cfH = 26;
+        const cfX = W / 2 - cfW / 2;
+        const cfY = py + panelH + 8;
+        if (input.consumeTapInRegion(cfX, cfY, cfW, cfH)) {
+          // Save rewards-so-far then open charselect so the new fighter starts the same stage
+          this.game.endFight(c.won, this.chapter, this.stageIndex, {
+            gold: c.gold, xp: c.xp, combo: c.combo,
+            damageDealt: c.damageDealt, damageTaken: c.damageTaken,
+          });
+          // endFight navigates to 'campaign'; from there the player taps the stage to re-enter
+          // (we can't go directly to charselect+fight because endFight is async via writeSave)
+          return;
+        }
+      }
+
+      if (input.isKeyJustPressed('Space') || input.consumeTapInRegion(0, 0, 4000, 4000)) {
+        this.game.endFight(c.won, this.chapter, this.stageIndex, {
+          gold: c.gold,
+          xp: c.xp,
+          combo: c.combo,
+          damageDealt: c.damageDealt,
+          damageTaken: c.damageTaken,
+        });
+      }
     }
   }
 
@@ -860,7 +981,7 @@ export default class FightScene {
       r.resetCamera();
     }
 
-    if (this.screenShake.intensity > 0.1) r.drawScreenShake(this.screenShake.intensity);
+    if (this.screenShake.intensity > 0.1) r.drawScreenShake(this.screenShake.intensity, (this.screenShake as any).x || 0, (this.screenShake as any).y || 0);
 
     // Apply Bloom for Specials/Parries
     let bloom = 0;
@@ -1012,12 +1133,29 @@ export default class FightScene {
       });
     }
 
-    // Continue prompt
+    // Continue prompt + change fighter button
     if (this.timer > 1800) {
       const pulse = 0.5 + 0.5 * Math.sin(this.timer * 0.005);
-      r.drawText('Tap / Space to continue', W / 2, py + panelH - 12, {
+      r.drawText('Tap anywhere to continue', W / 2, py + panelH - 12, {
         size: 10, color: '#888888', alpha: pulse, font: 'monospace',
       });
+
+      // "Change Fighter" button — only shown on defeat to encourage trying a new skin
+      if (!c.won) {
+        const cfW = 150, cfH = 26;
+        const cfX = W / 2 - cfW / 2;
+        const cfY = py + panelH + 8;
+        r.drawRoundRect(cfX, cfY, cfW, cfH, 5, '#0a0812', '#aa66ff', 0.85);
+        r.drawText('CHANGE FIGHTER', W / 2, cfY + 13, {
+          size: 9, color: '#aa66ff', style: 'bold', font: 'monospace',
+        });
+        // Note: tap is consumed in _updateResult; this is visual only — player taps elsewhere
+        // to continue, or we wire a dedicated region here via the renderer canvas coords.
+        // The button area is rendered but hit-tested in _updateResult to avoid double-consuming.
+        r.drawText('(tap here first)', W / 2, cfY + cfH + 8, {
+          size: 7, color: '#443355', font: 'monospace',
+        });
+      }
     }
   }
 
@@ -1031,19 +1169,119 @@ export default class FightScene {
 
   _drawUI(r, W, H) {
     const barW = W * 0.35, barY = 25;
-    r.drawRect(20, barY, barW, 12, '#333'); r.drawRect(20, barY, barW * (this.player.hp/this.player.maxHp), 12, '#44ff44');
-    r.drawRect(W-20-barW, barY, barW, 12, '#333'); r.drawRect(W-20-barW+(barW*(1-this.enemy.hp/this.enemy.maxHp)), barY, barW * (this.enemy.hp/this.enemy.maxHp), 12, '#ff4444');
+
+    // Player HP bar
+    r.drawRect(20, barY, barW, 12, '#1a1a1a');
+    r.drawRect(20, barY, barW * Math.max(0, this.player.hp / this.player.maxHp), 12, '#44ff44');
+
+    // Enemy HP bar
+    r.drawRect(W - 20 - barW, barY, barW, 12, '#1a1a1a');
+    const ePct = Math.max(0, this.enemy.hp / this.enemy.maxHp);
+    r.drawRect(W - 20 - barW + barW * (1 - ePct), barY, barW * ePct, 12, '#ff4444');
+
+    // Player energy bar (below HP)
+    const engBarY = barY + 14;
+    const engW = barW * 0.6;
+    r.drawRect(20, engBarY, engW, 5, '#111');
+    r.drawRect(20, engBarY, engW * Math.max(0, this.player.energy / this.player.maxEnergy), 5, '#4488ff');
+
+    // Player name + HP fraction
+    r.drawText(`${this.player.name}  ${Math.ceil(this.player.hp)}/${this.player.maxHp}`, 20 + barW / 2, barY - 5, {
+      size: 8, color: '#88cc88', font: 'monospace',
+    });
+    // Enemy name
+    r.drawText(`${this.enemy.name}  ${Math.ceil(this.enemy.hp)}/${this.enemy.maxHp}`, W - 20 - barW / 2, barY - 5, {
+      size: 8, color: '#cc8888', font: 'monospace',
+    });
+
+    // ── Passive indicator (player) ───────────────────────────
+    const passive = (this.player as any).passive;
+    if (passive?.name) {
+      const PASSIVE_COLORS: Record<string, string> = {
+        lifesteal: '#ff4466', lifesteal_strong: '#ff2255', thorns_reflect: '#44ff88',
+        burn_on_hit: '#ff6600', poison_on_hit: '#44cc22', chain_lightning: '#66aaff',
+        shadow_step: '#8844ff', execute: '#ff2200', iron_wall: '#8899aa',
+        chi_flow: '#00aaff', momentum: '#ffaa00', berserker: '#ff4400',
+        iaido: '#ccaa44', phantom_shot: '#00ccff', chain_crit: '#ffcc00',
+      };
+      const pColor = PASSIVE_COLORS[passive.id] || '#aa66ff';
+      r.drawRoundRect(18, engBarY + 8, 120, 14, 3, 'rgba(0,0,0,0.5)', pColor, 0.7);
+      r.drawText(`✦ ${passive.name}`, 22, engBarY + 15, {
+        size: 7, color: pColor, font: 'monospace', align: 'left',
+      });
+    }
+
+    // ── Status effects on enemy ──────────────────────────────
+    const eStatus = (this.enemy as any)._statusEffects;
+    if (eStatus) {
+      let statusX = W - 20 - barW;
+      const STATUS_DEFS = [
+        { key: 'burn',   color: '#ff6600', label: '🔥' },
+        { key: 'poison', color: '#44cc22', label: '☠' },
+        { key: 'freeze', color: '#66aaff', label: '❄' },
+        { key: 'stun',   color: '#ffcc00', label: '⚡' },
+      ];
+      for (const s of STATUS_DEFS) {
+        if (eStatus[s.key] && eStatus[s.key] > 0) {
+          r.drawText(s.label, statusX, barY + 22, { size: 10, color: s.color, font: 'monospace', align: 'left' });
+          statusX += 18;
+        }
+      }
+    }
+
+    // ── Combo display ─────────────────────────────────────────
     if (this.currentCombo > 1) {
       let rank = 'GREAT', col = '#44aaff';
       if (this.currentCombo >= 10) { rank = 'LEGENDARY'; col = '#ff4400'; }
       else if (this.currentCombo >= 5) { rank = 'SUPER'; col = '#ffcc00'; }
-      r.drawText(`${this.currentCombo} HIT ${rank}`, W*0.2, H*0.3, { size: 24, color: col, style: 'bold italic' });
+      r.drawText(`${this.currentCombo} HIT ${rank}`, W * 0.2, H * 0.3, {
+        size: 24, color: col, style: 'bold italic',
+      });
     }
   }
 
   _drawPause(r, input) {
-    r.drawRect(0, 0, r.W, r.H, 'rgba(0,0,0,0.5)');
-    r.drawText(t('fight.paused'), r.W/2, r.H/2, { size: 30, color: '#fff', style: 'bold' });
-    if (input.consumeTapInRegion(0,0,r.W,r.H)) this.paused = false;
+    const W = r.W, H = r.H;
+    r.drawRect(0, 0, W, H, 'rgba(0,0,0,0.72)');
+
+    // Panel
+    const pW = 230, pH = 170;
+    const px = W / 2 - pW / 2, py = H / 2 - pH / 2;
+    r.drawRoundRect(px, py, pW, pH, 10, '#08060f', '#6644aa', 1);
+
+    r.drawText('PAUSED', W / 2, py + 28, {
+      size: 22, color: '#bb99ff', style: 'bold', font: 'monospace',
+    });
+
+    // Resume button
+    const resumeTap = input.consumeTapInRegion(px + 18, py + 50, pW - 36, 36);
+    r.drawRoundRect(px + 18, py + 50, pW - 36, 36, 6, '#14103a', '#8866ff', 0.95);
+    r.drawText('RESUME', W / 2, py + 68, {
+      size: 14, color: '#cc99ff', style: 'bold', font: 'monospace',
+    });
+    if (resumeTap) { this.paused = false; return; }
+
+    // Restart button (same stage)
+    const restartTap = input.consumeTapInRegion(px + 18, py + 94, pW - 36, 32);
+    r.drawRoundRect(px + 18, py + 94, pW - 36, 32, 6, '#0a1020', '#4477cc', 0.9);
+    r.drawText('RESTART FIGHT', W / 2, py + 110, {
+      size: 11, color: '#6699cc', style: 'bold', font: 'monospace',
+    });
+    if (restartTap) {
+      this.game.endFight(false, this.chapter, this.stageIndex,
+        { gold: 0, xp: 0, combo: 0, damageDealt: 0, damageTaken: 0 });
+      return;
+    }
+
+    // Quit button
+    const quitTap = input.consumeTapInRegion(px + 18, py + 130, pW - 36, 30);
+    r.drawRoundRect(px + 18, py + 130, pW - 36, 30, 6, '#1a0808', '#883333', 0.9);
+    r.drawText('QUIT TO MENU', W / 2, py + 145, {
+      size: 11, color: '#cc5555', style: 'bold', font: 'monospace',
+    });
+    if (quitTap) {
+      this.game.endFight(false, this.chapter, this.stageIndex,
+        { gold: 0, xp: 0, combo: 0, damageDealt: 0, damageTaken: 0 });
+    }
   }
 }

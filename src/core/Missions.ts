@@ -1,6 +1,7 @@
 // ── Achievement & Mission System ─────────────────────────────────
 
-import { loadSave, writeSave, addGems, addGold } from './Save.js';
+import { loadSave, writeSave } from './Save.js';
+import { SKINS } from '../data/Skins.js';
 
 export type MissionType = 'achievement' | 'daily' | 'weekly';
 export type MissionCategory = 'combat' | 'progression' | 'style' | 'social' | 'collection';
@@ -196,13 +197,20 @@ function hashSelect<T>(pool: T[], dateStr: string, slotIndex: number): T {
 }
 
 function todayDate(): string {
-  return new Date().toISOString().slice(0, 10);
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
 function weekStart(): string {
   const d = new Date();
   d.setDate(d.getDate() - d.getDay());
-  return d.toISOString().slice(0, 10);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
 // ── MissionManager ────────────────────────────────────────────────
@@ -244,10 +252,72 @@ export class MissionManager {
     save.missionProgress[id] = Math.min(mission.goal, current + amount);
 
     if (save.missionProgress[id] >= mission.goal) {
-      console.log(`[Missions] Completed: ${mission.name}`);
+      if (import.meta.env?.DEV) console.log(`[Missions] Completed: ${mission.name}`);
     }
 
     writeSave(save);
+  }
+
+  private _updateMany(ids: string[], amount: number = 1) {
+    ids.forEach(id => this.updateProgress(id, amount));
+  }
+
+  recordParry(amount: number = 1) {
+    this._updateMany(['parry_master', 'parry_legend'], amount);
+    this.getActiveDailies()
+      .filter(m => m.id.startsWith('d_parry_'))
+      .forEach(m => this.updateProgress(m.id, amount));
+    this.getActiveWeeklies()
+      .filter(m => m.id.startsWith('w_parry_'))
+      .forEach(m => this.updateProgress(m.id, amount));
+  }
+
+  recordPerfectDodge(amount: number = 1) {
+    this._updateMany(['dodge_king', 'dodge_ghost'], amount);
+    this.getActiveDailies()
+      .filter(m => m.id.startsWith('d_dodge_'))
+      .forEach(m => this.updateProgress(m.id, amount));
+  }
+
+  recordKill(amount: number = 1) {
+    this._updateMany(['first_blood'], amount);
+    this.getActiveDailies()
+      .filter(m => m.id.startsWith('d_kills_'))
+      .forEach(m => this.updateProgress(m.id, amount));
+  }
+
+  recordCombo(comboSize: number) {
+    if (comboSize >= 20) {
+      this._updateMany(['combo_fanatic', 'combo_god'], 1);
+      this.getActiveDailies()
+        .filter(m => m.id.startsWith('d_combo_'))
+        .forEach(m => this.updateProgress(m.id, 1));
+      this.getActiveWeeklies()
+        .filter(m => m.id === 'w_combo_week')
+        .forEach(m => this.updateProgress(m.id, 1));
+    }
+  }
+
+  recordPulls(count: number) {
+    this.updateProgress('hundred_pulls', count);
+    this.getActiveWeeklies()
+      .filter(m => m.id === 'w_pulls_5')
+      .forEach(m => this.updateProgress(m.id, count));
+  }
+
+  recordSkinCollection() {
+    const save = loadSave();
+    const owned = new Set((save.ownedSkins || []).concat(SKINS.filter(s => s.free).map(s => s.id)));
+    const ownedSkins = SKINS.filter(s => owned.has(s.id));
+    const legendaryCount = ownedSkins.filter(s => s.tier === 'LEGENDARY').length;
+    const epicCount = ownedSkins.filter(s => s.tier === 'EPIC').length;
+
+    this.updateProgress('skins_5', ownedSkins.length);
+    this.updateProgress('skins_20', ownedSkins.length);
+    this.updateProgress('skins_50', ownedSkins.length);
+    if (legendaryCount > 0) this.updateProgress('first_legendary', 1);
+    if (legendaryCount > 0) this.updateProgress('ten_legendaries', legendaryCount);
+    if (epicCount > 0) this.updateProgress('first_epic', 1);
   }
 
   /** Claim reward for a completed mission. Returns true on success. */
@@ -283,7 +353,7 @@ export class MissionManager {
 
     const yesterday = new Date();
     yesterday.setDate(yesterday.getDate() - 1);
-    const yStr = yesterday.toISOString().slice(0, 10);
+    const yStr = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
 
     if (streak.lastLoginDate === yStr) {
       streak.count = Math.min(streak.count + 1, 7);
@@ -325,7 +395,7 @@ export class MissionManager {
     const XP_PER_LEVEL = 500;
     while (save.passXp >= (save.seasonPass.level + 1) * XP_PER_LEVEL) {
       save.seasonPass.level++;
-      console.log(`[SeasonPass] Level up → ${save.seasonPass.level}`);
+      if (import.meta.env?.DEV) console.log(`[SeasonPass] Level up → ${save.seasonPass.level}`);
     }
   }
 }

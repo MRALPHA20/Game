@@ -3,12 +3,13 @@ import Skeleton from './Skeleton.js';
 import * as Moves from './Moves.js';
 import { SKILL_TREE } from '../data/Skills.js';
 import { FighterConfig, Move, ISkeleton, Frame, Rect } from '../types/game.js';
-import { 
-  PositionComponent, 
-  HealthComponent, 
-  EnergyComponent, 
-  CombatComponent, 
-  SkeletonComponent, 
+import { PassiveEngine } from './PassiveEngine.js';
+import {
+  PositionComponent,
+  HealthComponent,
+  EnergyComponent,
+  CombatComponent,
+  SkeletonComponent,
   InputComponent,
   StatsComponent
 } from './Components.js';
@@ -49,8 +50,14 @@ export default class Fighter {
   hitEffects: any[] = [];
   slashTrails: any[] = [];
   lastReaction: string | null = null;
+  lastHitMeta: any = null;
   petTimer: number = 0;
   _revived: boolean = false;
+  _ironWallUsed: boolean = false;
+  _iadoFirstHitUsed: boolean = false;
+  _wallBounceFrames: number = 0; // frame countdown for wallBounce counter window
+  _chainLightningFrames: number = 0; // countdown for chain_lightning second hit
+  _chainLightningHit: any = null;   // stored hit to replay at 60% damage
 
   constructor(config: FighterConfig) {
     this.entityId = ecs.createEntity();
@@ -66,7 +73,7 @@ export default class Fighter {
       airY: 0,
       juggled: false,
       juggleHits: 0,
-      juggleMaxHits: 4,
+      juggleMaxHits: 6,
       airDashes: 1,
       maxAirDashes: 1,
       jumps: 2,
@@ -259,12 +266,27 @@ export default class Fighter {
   get statuses() { return this._combat.statuses; }
   get skillBonuses() { return this._stats.skillBonuses; }
   get name() { return this._stats.name; }
+  get passive() { return this._stats.passive; }
+
+  private _passiveId() {
+    return this._stats.passive?.id || null;
+  }
+
+  private _hasPassive(...ids: string[]) {
+    const passiveId = this._passiveId();
+    return !!passiveId && ids.includes(passiveId);
+  }
 
   // ── STATE MANAGEMENT ──
 
   setState(newState: FighterState) {
     this._combat.state = newState;
     this._combat.stateTimer = 0;
+  }
+
+  /** Release this fighter's ECS entity — call when the owning scene is torn down. */
+  destroy() {
+    ecs.destroyEntity(this.entityId);
   }
 
   canAct() {
@@ -283,7 +305,8 @@ export default class Fighter {
 
   moveForward(dt: number) {
     if (!this.canAct() || this._combat.isCharging) return;
-    const speedMult = (this._combat.statuses.freeze.timer > 0 ? this._combat.statuses.freeze.slowMult : 1) * (this.weatherSpeedMult || 1);
+    const passiveSpeed = this._hasPassive('speed_boost', 'attack_speed', 'high_speed', 'overclock', 'forest_agility') ? 1.2 : 1;
+    const speedMult = (this._combat.statuses.freeze.timer > 0 ? this._combat.statuses.freeze.slowMult : 1) * (this.weatherSpeedMult || 1) * passiveSpeed;
     this._pos.x += this._combat.speed * this._pos.facing * (dt / 1000) * speedMult;
     if (!this.airborne && this.state !== STATES.WALK_F) {
       this.setState(STATES.WALK_F);
@@ -293,7 +316,8 @@ export default class Fighter {
 
   moveBackward(dt: number) {
     if (!this.canAct() || this._combat.isCharging) return;
-    const speedMult = (this._combat.statuses.freeze.timer > 0 ? this._combat.statuses.freeze.slowMult : 1) * (this.weatherSpeedMult || 1);
+    const passiveSpeed = this._hasPassive('speed_boost', 'attack_speed', 'high_speed', 'overclock', 'forest_agility') ? 1.2 : 1;
+    const speedMult = (this._combat.statuses.freeze.timer > 0 ? this._combat.statuses.freeze.slowMult : 1) * (this.weatherSpeedMult || 1) * passiveSpeed;
     this._pos.x -= this._combat.speed * this._pos.facing * (dt / 1000) * 0.7 * speedMult;
     if (!this.airborne && this.state !== STATES.WALK_B) {
       this.setState(STATES.WALK_B);
@@ -412,13 +436,19 @@ export default class Fighter {
   attackLight(_dir: string = 'neutral') {
     if (!this.canAct() && !(this.isAttacking() && this._combat.canCancel)) return;
     if (this.airborne) {
-      this._doAttack(Moves.JUMP_KICK as any);
+      const airMove = this._skeleton.weaponType === 'fists' ? Moves.JUMP_KICK : (Moves as any).AIR_SLASH;
+      this._doAttack(airMove as any);
     } else {
       this._doAttack(this._skeleton.moveSet.light as any);
     }
   }
 
   attackHeavy(_dir: string = 'neutral') {
+    const canCounter = this._combat.counterWindow > 0 || this.justPerfectDodged;
+    if (canCounter && this.energy >= 25) {
+      this.counterBurst();
+      return;
+    }
     if (!this.canAct() && !(this.isAttacking() && this._combat.canCancel)) return;
     if (this.airborne) {
       this._doAttack(Moves.DIVE_ATTACK as any);
@@ -456,8 +486,118 @@ export default class Fighter {
     this._soundCallback?.(move.sound || 'heavySlash');
   }
 
+  airSlash() {
+    if (!this.airborne) return;
+    const airMove = this._skeleton.weaponType === 'fists' ? Moves.JUMP_KICK : (Moves as any).AIR_SLASH;
+    this._doAttack(airMove as any);
+  }
+
+  grabThrow(target: Fighter | null) {
+    if (!this.canAct() || this.airborne || !target) return false;
+
+    const distance = Math.abs(target.x - this.x);
+    const sameHeight = Math.abs((target.airY || 0) - (this.airY || 0)) < 30;
+    const canGrab = distance <= 50 && sameHeight && !target.airborne && target.invulnFrames <= 0 && target.state !== STATES.DEAD;
+
+    this.setState(STATES.SPECIAL);
+    this._combat.hitThisSwing = true;
+    this._combat.canCancel = false;
+
+    if (!canGrab) {
+      this._skeleton.skeleton.play((Moves as any).GRAB_WHIFF, () => this.setState(STATES.IDLE));
+      this._soundCallback?.('dodge');
+      return false;
+    }
+
+    target.setState(STATES.HIT);
+    target._combat.hitstun = 450;
+    target._combat.isBlocking = false;
+    target._combat.isDodging = false;
+    target._pos.x = this.x + this.facing * 28;
+    target._pos.velX = 0;
+    target._pos.airborne = false;
+    target._pos.airY = 0;
+
+    this._skeleton.skeleton.play((Moves as any).GRAB_REACH, () => {
+      this._skeleton.skeleton.play((Moves as any).GRAB_THROW, () => {
+        this.setState(STATES.IDLE);
+        this.activeHit = null;
+      });
+
+      const throwDamage = this.attack * 1.1 + 18;
+      target.lastReaction = 'THROW!';
+      target.takeDamage(throwDamage, 18, 420, false, this, true);
+    });
+    this._soundCallback?.('heavySlash');
+    return true;
+  }
+
+  ultimateStrike() {
+    if (!this.canAct() || this.energy < 80) return false;
+    this.energy -= 80;
+    this.setState(STATES.SPECIAL);
+    this._combat.hitThisSwing = false;
+    this._combat.canCancel = false;
+    const move = (Moves as any).ULTIMATE_STRIKE as Move;
+    this._skeleton.skeleton.play(move as any,
+      () => { this.setState(STATES.IDLE); this.activeHit = null; },
+      (hitbox: Rect, damage: number, kb: number, hitstun: number) => {
+        if (!this._combat.hitThisSwing) {
+          const finalDmg = damage + this._combat.attack * 0.85;
+          this.activeHit = {
+            hitbox, damage: finalDmg, kb: kb + 4, hitstun: hitstun + 120,
+            isCrit: true, isUltimate: true, moveName: move.name,
+          };
+        }
+      }
+    );
+    this._soundCallback?.(move.sound || 'special');
+    return true;
+  }
+
+  counterBurst() {
+    if ((!this.canAct() && this._combat.counterWindow <= 0 && !this.justPerfectDodged) || this.energy < 25) return false;
+    this.energy -= 25;
+    this.justPerfectDodged = false;
+    this.setState(STATES.SPECIAL);
+    this._combat.hitThisSwing = false;
+    this._combat.canCancel = false;
+    const move = (Moves as any).COUNTER_BURST as Move;
+    this._combat.counterWindow = 0;
+    this._skeleton.skeleton.play(move as any,
+      () => { this.setState(STATES.IDLE); this.activeHit = null; },
+      (hitbox: Rect, damage: number, kb: number, hitstun: number) => {
+        if (!this._combat.hitThisSwing) {
+          this.activeHit = {
+            hitbox, damage: damage + this._combat.attack * 0.45, kb: kb + 2, hitstun: hitstun + 80,
+            isCrit: true, isCounter: true, isCounterBurst: true, moveName: move.name,
+          };
+        }
+      }
+    );
+    this._soundCallback?.(move.sound || 'special');
+    return true;
+  }
+
+  wallBounce(target: Fighter | null): boolean {
+    if (!this.canAct() || this.airborne || !target) return false;
+    const dist = Math.abs(target.x - this.x);
+    const nearWall = Math.abs(target.x) >= 190;  // within ~60px of ±250 wall
+    if (dist > 80 || !nearWall) return false;
+    if (this.energy < 20) return false;
+    this.energy -= 20;
+    this._doAttack((Moves as any).WALL_BOUNCE as Move);
+    // Safe frame countdown — checked in update(), cancelled if fighter dies
+    this._wallBounceFrames = 12;
+    return true;
+  }
+
   useSpecial(index: number, dir: 'forward' | 'backward' | 'neutral' = 'neutral') {
     if (!this.canAct()) return;
+    if (index === 2 && this.energy >= 80) {
+      this.ultimateStrike();
+      return;
+    }
     const key = this._skeleton.specials[index];
     if (!key) return;
 
@@ -515,12 +655,19 @@ export default class Fighter {
               specialKey: key,
               element: elementMap[key] || null,
               unblockable: move.unblockable,
-              launcher: move.launcher
+              launcher: move.launcher,
+              moveName: move.name,
           };          if (!move.hitCount || this.hitCount >= move.hitCount) this._combat.hitThisSwing = true;
         }
     };
 
     this._skeleton.skeleton.play(move as any, onComplete, onHit);
+
+    // chain_lightning: 30% chance to queue a second hit at 60% damage after 150ms (~9 frames at 60fps)
+    if (this._hasPassive('chain_lightning') && Math.random() < 0.3) {
+      this._chainLightningFrames = 9;
+      this._chainLightningHit = null; // will be captured once activeHit is set
+    }
   }
 
   _doAttack(move: Move) {
@@ -534,18 +681,50 @@ export default class Fighter {
       () => { this.setState(STATES.IDLE); this.activeHit = null; },
       (hitbox: Rect, damage: number, kb: number, hitstun: number) => {
         if (!this._combat.hitThisSwing) {
-          const critChance = this._combat.critChance + this._stats.skillBonuses.critChance;
-          const isCrit = Math.random() < critChance;
-          const finalAtk = this._combat.attack * (1 + this._stats.skillBonuses.attackMult);
-          
+          const critChance = Math.max(
+            this._combat.critChance + this._stats.skillBonuses.critChance,
+            this._hasPassive('crit_boost') ? 0.2 : 0
+          );
+          // shadow_step: every 5th hit in a combo is a guaranteed crit
+          const shadowStepCrit = this._hasPassive('shadow_step') && this._combat.comboCount > 0 && this._combat.comboCount % 5 === 0;
+          const isCrit = shadowStepCrit || Math.random() < critChance;
+          // lethal: crits deal 3× instead of 1.5×
+          let critMult = isCrit ? (this._hasPassive('lethal') ? 3 : 1.5) : 1;
+          // iaido: first attack of each round deals 3× if samurai has not been hit yet
+          if (this._hasPassive('iaido') && !this._iadoFirstHitUsed && !this._ironWallUsed) {
+            critMult *= 3;
+            this._iadoFirstHitUsed = true;
+          }
+
+          let finalAtk = this._combat.attack * (1 + this._stats.skillBonuses.attackMult);
+          // berserker: +1% attack per 10% HP missing, capped at +10%
+          if (this._hasPassive('berserker') && this.maxHp > 0) {
+            const missingRatio = 1 - (this.hp / this.maxHp);
+            finalAtk *= 1 + Math.min(0.10, Math.floor(missingRatio * 10) * 0.01);
+          }
+
           let comboMult = 1;
           if (this._combat.comboCount > 0) comboMult += this._stats.skillBonuses.comboDamageMult;
-          
-          const finalDmg = (damage + finalAtk * 0.3) * (isCounter ? 2 : 1) * (isCrit ? 1.5 : 1) * comboMult;
-          this.activeHit = { hitbox, damage: finalDmg, kb: kb * (isCounter ? 1.5 : 1), hitstun, isCrit, isCounter };
-          
+          if (this._hasPassive('combo_master')) comboMult += 0.15;
+
+          let finalDmg = (damage + finalAtk * 0.3) * (isCounter ? 2 : 1) * critMult * comboMult;
+          if (this._hasPassive('backstab') && this._combat.comboCount === 0) finalDmg *= 2;
+          if (this._hasPassive('rage') && this.maxHp > 0) {
+            const missingHpRatio = 1 - (this.hp / this.maxHp);
+            finalDmg *= 1 + missingHpRatio * 0.5;
+          }
+          const finalKb = kb * (isCounter ? 1.5 : 1) * (this._hasPassive('heavy_hits') ? 1.5 : 1);
+          // PassiveEngine: skin passive damage modifiers after base calculation
+          finalDmg = PassiveEngine.onHit(this, null, finalDmg, isCrit);
+          this.activeHit = { hitbox, damage: finalDmg, kb: finalKb, hitstun, isCrit, isCounter, moveName: move.name };
+
           if (this._stats.traits.lifesteal && finalDmg > 0) {
               this.hp = Math.min(this.maxHp, this.hp + finalDmg * this._stats.traits.lifesteal);
+          }
+
+          // phantom_shot: every 3rd consecutive hit fires a second phantom strike at 50% damage
+          if (this._hasPassive('phantom_shot') && this._combat.comboCount > 0 && this._combat.comboCount % 3 === 0) {
+            this.activeHit = { ...this.activeHit!, damage: (this.activeHit?.damage ?? 0) + finalDmg * 0.5 };
           }
 
           this._combat.canCancel = true;
@@ -590,6 +769,28 @@ export default class Fighter {
     if (this._combat.comboTimer > 0) {
       this._combat.comboTimer -= dt;
       if (this._combat.comboTimer <= 0) this._combat.comboCount = 0;
+    }
+
+    // wallBounce counter window — opened after hit lands, cancelled on death
+    if (this._wallBounceFrames > 0 && this.hp > 0) {
+      this._wallBounceFrames--;
+      if (this._wallBounceFrames === 0 && this._combat.counterWindow <= 0) {
+        this._combat.counterWindow = 400;
+      }
+    } else {
+      this._wallBounceFrames = 0;
+    }
+
+    // chain_lightning: countdown to second hit; capture activeHit as soon as it is set
+    if (this._chainLightningFrames > 0) {
+      if (this._combat.activeHit && !this._chainLightningHit) {
+        this._chainLightningHit = this._combat.activeHit;
+      }
+      this._chainLightningFrames--;
+      if (this._chainLightningFrames === 0 && this._chainLightningHit) {
+        this.activeHit = { ...this._chainLightningHit, damage: this._chainLightningHit.damage * 0.6 };
+        this._chainLightningHit = null;
+      }
     }
 
     // Traits: Regen
@@ -638,7 +839,19 @@ export default class Fighter {
     // Energy regen
     if (this.state !== STATES.ATTACK && this.state !== STATES.SPECIAL && this.state !== STATES.CHARGE) {
       const regenMult = 1 + this._stats.skillBonuses.energyRegenMult;
-      this._energy.energy = Math.min(this._energy.maxEnergy, this._energy.energy + this._energy.energyRegen * regenMult * dtSec);
+      const passiveRegen = this._hasPassive('energy_boost', 'inner_battery', 'mana_flow') ? 1.5 : 1;
+      // chi_flow: 2× regen when below 30% energy
+      const chiFlowMult = this._hasPassive('chi_flow') && this._energy.energy < this._energy.maxEnergy * 0.3 ? 2 : 1;
+      const passiveRegenMult = PassiveEngine.onEnergyRegen(this);
+      this._energy.energy = Math.min(this._energy.maxEnergy, this._energy.energy + this._energy.energyRegen * regenMult * passiveRegen * chiFlowMult * passiveRegenMult * dtSec);
+    }
+
+    // PassiveEngine: low-HP passive effects (e.g. nano_repair)
+    if (this._health.maxHp > 0 && this._health.hp > 0) {
+      const hpPct = this._health.hp / this._health.maxHp;
+      if (hpPct < 0.3) {
+        PassiveEngine.onLowHP(this, hpPct, dtSec);
+      }
     }
 
     // Charge logic
@@ -655,9 +868,11 @@ export default class Fighter {
   }
 
   takeDamage(damage: number, knockback: number, hitstun: number, _isCrit: boolean = false, attacker: Fighter | null = null, armorBreak: boolean = false) {
+    this.lastHitMeta = { blocked: false, parried: false, perfectDodge: false, counterHit: false, wallBounce: false, damage: 0, isUltimate: !!attacker?.activeHit?.isUltimate, isCounterBurst: !!attacker?.activeHit?.isCounterBurst };
     if (this._combat.invulnFrames > 0) {
         if (this._combat.isDodging && this._combat.invulnFrames > 150) {
             this.justPerfectDodged = true;
+            this.lastHitMeta.perfectDodge = true;
         }
         return 0;
     }
@@ -669,18 +884,41 @@ export default class Fighter {
 
     // Parry/Block logic
     if (this._combat.isBlocking && this._combat.parryWindow > 0) {
+      this.lastHitMeta.parried = true;
       this._triggerParry(attacker); return 0;
     }
     if (this._combat.isBlocking && !armorBreak) {
+      // blur: 15% chance to fully evade the hit while blocking
+      if (this._hasPassive('blur') && Math.random() < 0.15) {
+        this.lastHitMeta.blocked = true;
+        this.lastHitMeta.damage = 0;
+        this.lastReaction = 'BLUR!';
+        this._soundCallback?.('dodge');
+        return 0;
+      }
       const efficiency = 0.8 + (this._stats.skillBonuses.blockEfficiency || 0);
       const chip = Math.max(1, damage * (1 - efficiency) - this._combat.defense * 0.3);
       this._health.hp -= chip; this._combat.blockstun = 200; this._pos.velX = -this._pos.facing * knockback * 0.3;
+      this.lastHitMeta.blocked = true;
+      this.lastHitMeta.damage = chip;
       this._soundCallback?.('block'); return chip;
+    }
+
+    // iron_wall: absorb the very first hit of each round entirely
+    if (this._hasPassive('iron_wall') && !this._ironWallUsed) {
+      this._ironWallUsed = true;
+      this.lastReaction = 'IRON WALL!';
+      this.lastHitMeta.damage = 0;
+      this._soundCallback?.('block');
+      return 0;
     }
 
     // Scale damage
     const defBonus = 1 + this._stats.skillBonuses.defenseMult;
     let reduced = Math.max(1, damage - this._combat.defense * defBonus * 0.2);
+    if (this._hasPassive('damage_reduction', 'armor_up', 'hero_resistance', 'holy_armor')) {
+      reduced *= 0.85;
+    }
 
     // Elemental Reactions
     const el = attacker?.activeHit?.element;
@@ -704,9 +942,50 @@ export default class Fighter {
         if (el === 'lightning' && Math.random() < 0.25) this.applyStatus('stun', 400);
     }
 
+    const attackerPassive = attacker?._passiveId?.();
+    if (attackerPassive === 'burn_on_hit' || attackerPassive === 'solar_flare_ra') {
+      this.applyStatus('burn', 2500, Math.max(2, reduced * 0.1));
+    }
+    if (attackerPassive === 'poison_on_hit') {
+      this.applyStatus('burn', 3000, Math.max(1, reduced * 0.08));
+    }
+    if (attackerPassive === 'slow_on_hit' || attackerPassive === 'absolute_zero') {
+      this.applyStatus('freeze', 1800, 0.75);
+    }
+    if ((attackerPassive === 'execute' || attackerPassive === 'snap_p') && this.maxHp > 0 && this.hp / this.maxHp <= 0.3) {
+      reduced *= 1.3;
+    }
+    if ((attackerPassive === 'stun_chance' || attackerPassive === 'short_circuit') && Math.random() < 0.15) {
+      this.applyStatus('stun', 450);
+    }
+
+    const wasAttacking = this.state === STATES.ATTACK || this.state === STATES.SPECIAL || this.state === STATES.CHARGE;
+    if (wasAttacking && this._combat.stateTimer < 220) {
+      reduced *= 1.15;
+      hitstun += 120;
+      this.lastReaction = 'COUNTER!';
+      this.lastHitMeta.counterHit = true;
+    }
+
     if (this._pos.juggled) { reduced *= 0.8; this._pos.juggleHits++; }
+    // PassiveEngine: defender skin passives (ghost_dodge, shadow_clone, thorns, etc.)
+    reduced = PassiveEngine.onReceiveHit(this, attacker, reduced);
     this._health.hp -= reduced;
     this._pos.velX = -this._pos.facing * knockback;
+    this.lastHitMeta.damage = reduced;
+
+    const projectedX = this._pos.x + this._pos.velX * 2.4;
+    const willWallBounce = Math.abs(projectedX) >= 245 && (this._pos.airborne || this._pos.juggled || knockback >= 14);
+    if (willWallBounce) {
+      this._pos.x = Math.sign(projectedX) * 245;
+      this._pos.airborne = true;
+      this._pos.juggled = true;
+      this._pos.velX = -Math.sign(projectedX) * Math.max(8, knockback * 0.7);
+      this._pos.velY = Math.min(this._pos.velY, -150);
+      hitstun += 160;
+      this.lastReaction = 'WALL BOUNCE!';
+      this.lastHitMeta.wallBounce = true;
+    }
 
     // Launch/Reaction
     const isLauncher = (attacker?.skeleton as any)?.getCurrentAnimName() === 'upperSlash';
@@ -726,7 +1005,20 @@ export default class Fighter {
 
     this._combat.hitstun = hitstun;
     this._soundCallback?.('hit');
-    if (this._health.hp <= 0) { this._health.hp = 0; this.setState(STATES.DEAD); }
+    if (this._health.hp <= 0) {
+      if ((this._hasPassive('revive', 'immortal', 'undying')) && !this._revived) {
+        this._revived = true;
+        // undying: survive at 1 HP; revive/immortal restore 30%
+        this._health.hp = this._hasPassive('undying') ? 1 : Math.max(1, this._health.maxHp * 0.3);
+        this._combat.invulnFrames = 800;
+        this.setState(STATES.IDLE);
+      } else {
+        this._health.hp = 0;
+        this.setState(STATES.DEAD);
+        // PassiveEngine: on-kill skin passive rewards
+        if (attacker) PassiveEngine.onKill(attacker, this);
+      }
+    }
     return reduced;
   }
 
@@ -749,5 +1041,13 @@ export default class Fighter {
     this._pos.airborne = false; this._pos.airY = 0; this._pos.jumps = this._pos.maxJumps; this._pos.airDashes = this._pos.maxAirDashes;
     this._combat.statuses.burn.timer = 0; this._combat.statuses.freeze.timer = 0; this._combat.statuses.stun.timer = 0;
     this._stats.secondWindTriggered = false;
+    this._revived = false;
+    this._ironWallUsed = false;
+    this._iadoFirstHitUsed = false;
+    this._chainLightningFrames = 0;
+    this._chainLightningHit = null;
+    this.lastHitMeta = null;
+    // PassiveEngine: reset per-round skin passive state
+    PassiveEngine.onRoundStart(this);
   }
 }

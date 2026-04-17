@@ -5,7 +5,7 @@ import AI from '../fighter/AI.js';
 import TouchControls from '../ui/TouchControls.js';
 import Weather from '../core/Weather.js';
 import { loadSave, writeSave, addGems } from '../core/Save.js';
-import { getSkinById } from '../data/Skins.js';
+import { getSkinById, applySkinStats } from '../data/Skins.js';
 import { getSkillBonuses } from '../data/Skills.js';
 import { getEquipmentStats } from '../data/Equipment.js';
 import { CHAPTERS } from '../data/Enemies.js';
@@ -83,19 +83,20 @@ export default class ArenaScene {
 
   _setupPlayer() {
     const save = loadSave() as any;
-    const skin = getSkinById(save.selectedSkin || 'ronin') as any;
+    const skin = getSkinById(save.selectedSkin || save.selectedCharacter || 'ronin') as any;
+    const skinStats = applySkinStats(skin);
     const skillBonuses = getSkillBonuses(save.skills);
     const equipStats = getEquipmentStats(save.equipped) as any;
 
     this.player = new Fighter({
       name: skin.name, isPlayer: true, facing: 1, x: -120,
-      maxHp: skin.stats.maxHp + save.stats.vitality * 5 + equipStats.maxHp,
+      maxHp: skinStats.maxHp + save.stats.vitality * 5 + equipStats.maxHp,
       maxEnergy: 100 + save.stats.chi * 2 + equipStats.energy,
-      attack: skin.stats.attack + save.stats.strength * 1 + equipStats.attack,
-      defense: skin.stats.defense + save.stats.vitality * 0.5 + equipStats.defense,
-      speed: skin.stats.speed + save.stats.agility * 1.5 + equipStats.speed,
-      critChance: skin.stats.critChance + skillBonuses.critChance,
-      energyRegen: skin.stats.energyRegen + save.stats.chi * 0.3,
+      attack: skinStats.attack + save.stats.strength * 1 + equipStats.attack,
+      defense: skinStats.defense + save.stats.vitality * 0.5 + equipStats.defense,
+      speed: skinStats.speed + save.stats.agility * 1.5 + equipStats.speed,
+      critChance: skinStats.critChance + skillBonuses.critChance,
+      energyRegen: skinStats.energyRegen + save.stats.chi * 0.3,
       weaponType: skin.weaponType, weapon: skin.weapon, weaponGlow: skin.weaponGlow,
       color: skin.color, bodyScale: skin.bodyScale, features: skin.features, passive: skin.passive,
       specials: save.activeSkills.length > 0 ? save.activeSkills : skin.specials,
@@ -215,6 +216,8 @@ export default class ArenaScene {
 
     this._checkHits();
     this.screenShake.intensity *= 0.9;
+    (this.screenShake as any).x = ((this.screenShake as any).x || 0) * 0.8;
+    (this.screenShake as any).y = ((this.screenShake as any).y || 0) * 0.8;
     this.impactFrameAlpha *= 0.7;
     this.aberrationIntensity *= 0.8;
 
@@ -272,6 +275,11 @@ export default class ArenaScene {
     }
   }
 
+  cleanup() {
+    this.player?.destroy();
+    this.enemy?.destroy();
+  }
+
   _handleInput(dt: any, input: any) {
     const p = this.player;
     if (p.state === STATES.DEAD) return;
@@ -281,7 +289,6 @@ export default class ArenaScene {
       if (input.consumeAction('jump') || input.consumeBuffer('ArrowUp') || input.consumeBuffer('button_jump')) p.jump();
       if (input.consumeAction('light') || input.consumeBuffer('button_light')) p.attackLight();
       if (input.consumeAction('heavy') || input.consumeBuffer('button_heavy')) p.attackHeavy();
-      if (input.consumeAction('kick')  || input.consumeBuffer('button_kick'))  p.attackKick();
 
       let move = 0;
       if (input.isActionDown('moveLeft')  || input.isKeyDown('ArrowLeft'))  move = -1;
@@ -289,6 +296,10 @@ export default class ArenaScene {
       const touch = this.controls.getMovement();
       if (touch !== 0) move = touch;
       const spcDir: any = move === 0 ? 'neutral' : (move === p.facing ? 'forward' : 'backward');
+      if (input.consumeAction('kick')  || input.consumeBuffer('button_kick'))  {
+        if (spcDir === 'forward' && Math.abs(p.x - this.enemy.x) < 50 && !p.airborne) p.grabThrow(this.enemy);
+        else p.attackKick();
+      }
 
       if (input.consumeAction('special1') || input.consumeBuffer('button_special1')) p.useSpecial(0, spcDir);
       if (input.consumeAction('special2') || input.consumeBuffer('button_special2')) p.useSpecial(1, spcDir);
@@ -351,6 +362,8 @@ export default class ArenaScene {
 
               this._spawnParticles(screenX, screenY, (f as any).color || (f === this.player ? '#ff4400' : '#ffffff'), 8);
               this.screenShake.intensity = Math.min(8, f.activeHit.kb * 0.5);
+              (this.screenShake as any).x = f.facing;
+              (this.screenShake as any).y = target.airborne ? -0.35 : -0.15;
 
               if (f.activeHit.kb >= 8) {
                 this.impactWaves.push({ x: screenX, y: screenY, radius: 40 + f.activeHit.kb * 3, progress: 0, color: f.activeHit.isCrit ? '#ffff44' : '#ffffff' });
@@ -360,7 +373,22 @@ export default class ArenaScene {
                 this.impactFrameAlpha = 0.3; this.aberrationIntensity = 10; this.hitFreeze = 80;
                 this.game.renderer.drawInvertedFrame(50);
               }
-              else this.hitFreeze = 40;
+              if (f.activeHit.isCounter || (target as any).lastHitMeta?.counterHit) {
+                this._spawnFloatingText(screenX, screenY - 28, 'COUNTER!', '#00ddff', 22);
+                this.hitFreeze = Math.max(this.hitFreeze, 90);
+                this.impactFrameAlpha = Math.max(this.impactFrameAlpha, 0.28);
+              }
+              if ((target as any).lastHitMeta?.wallBounce) {
+                this.hitFreeze = Math.max(this.hitFreeze, 110);
+                this.game.audio.play('wallBounce');
+              } else if (!f.activeHit.isCrit && f.activeHit.kb < 12 && !(f.activeHit.isCounter || (target as any).lastHitMeta?.counterHit)) {
+                this.hitFreeze = 40;
+              }
+          }
+
+          if (dmg > 0) {
+            if (f === this.player) this.game.input.vibrate(f.activeHit.isCrit ? 35 : 12);
+            else this.game.input.vibrate(18); // Player was hit
           }
 
           if (f === this.player && dmg > 0) {
@@ -414,7 +442,7 @@ export default class ArenaScene {
         });
     });
 
-    if (this.screenShake.intensity > 0.1) r.drawScreenShake(this.screenShake.intensity);
+    if (this.screenShake.intensity > 0.1) r.drawScreenShake(this.screenShake.intensity, (this.screenShake as any).x || 0, (this.screenShake as any).y || 0);
 
     if (this.impactFrameAlpha > 0.01) r.drawImpactFrame(this.impactFrameAlpha);
     if (this.aberrationIntensity > 0.1) r.applyChromaticAberration(this.aberrationIntensity);
@@ -431,9 +459,29 @@ export default class ArenaScene {
 
   _drawHUD(r: any) {
     const W = r.W, H = r.H;
-    r.drawRect(20, 20, 200, 12, '#333'); r.drawRect(20, 20, 200 * (this.player.hp/this.player.maxHp), 12, '#44ff44');
+    const BAR_W = 200;
+    // HP bar
+    r.drawRect(20, 20, BAR_W, 12, '#333');
+    r.drawRect(20, 20, BAR_W * Math.max(0, this.player.hp / this.player.maxHp), 12, '#44ff44');
+    r.drawText(this.player.name, 20, 14, { size: 8, color: '#aaffaa', align: 'left' });
+    // Energy bar
+    const energyFrac = Math.max(0, Math.min(1, this.player.energy / this.player.maxEnergy));
+    r.drawRect(20, 36, BAR_W, 6, '#222');
+    r.drawRect(20, 36, BAR_W * energyFrac, 6, '#4488ff');
+    // Passive indicator
+    const passive = (this.player as any).passive;
+    if (passive?.name) {
+      r.drawText(`✦ ${passive.name}`, 20, 50, { size: 8, color: '#8888ff', align: 'left', font: 'monospace' });
+    }
     r.drawText(`WAVE ${this.wave}`, W/2, 30, { size: 20, color: '#cc0066', style: 'bold' });
     r.drawText(`Score: ${this.score}`, W/2, 55, { size: 12, color: '#ffaa44' });
+
+    // Combo display
+    if (this.currentCombo > 1) {
+      const col = this.currentCombo >= 10 ? '#ff4400' : this.currentCombo >= 5 ? '#ffcc00' : '#44aaff';
+      const rank = this.currentCombo >= 10 ? 'LEGENDARY' : this.currentCombo >= 5 ? 'SUPER' : 'GREAT';
+      r.drawText(`${this.currentCombo} HIT ${rank}`, W * 0.2, H * 0.3, { size: 22, color: col, style: 'bold italic' });
+    }
   }
 
   _drawPowerupSelection(r: any) {

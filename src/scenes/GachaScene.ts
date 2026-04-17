@@ -2,6 +2,8 @@
 
 import { loadSave, writeSave, spendGems } from '../core/Save.js';
 import { SKINS, TIERS, Skin } from '../data/Skins.js';
+import { missions } from '../core/Missions.js';
+import appReview from '../core/AppReview.js';
 
 // Pull costs (gems)
 const SINGLE_COST = 100;
@@ -31,6 +33,9 @@ export default class GachaScene {
   currentPull: Array<{ skin: Skin; isNew: boolean; tier: string }> | null;
   particles: any[];
   wishlistScroll: number;
+  _ratesModal: boolean;
+  dailyFreePullUsed: boolean = false;
+  resultScroll: number = 0;
 
   constructor(game: any) {
     this.game     = game;
@@ -41,6 +46,9 @@ export default class GachaScene {
     this.currentPull   = null;
     this.particles     = [];
     this.wishlistScroll = 0;
+    this._ratesModal   = false;
+    this.dailyFreePullUsed = false;
+    this.resultScroll  = 0;
   }
 
   update(dt: number) {
@@ -83,6 +91,11 @@ export default class GachaScene {
 
     this._updateParticles(dt);
     this._drawParticles(r);
+
+    // Rates disclosure modal (drawn on top of everything)
+    if (this._ratesModal) {
+      this._drawRatesModal(r, input);
+    }
   }
 
   // ── Background ──────────────────────────────────────────────
@@ -130,10 +143,16 @@ export default class GachaScene {
     r.drawText('?', cx, oy + 18, { size: 56, color: '#bb99ff', alpha: 0.6 + Math.sin(this.time * 0.004) * 0.25 });
     this._spawnParticles(cx, oy, '#aa88ff', 1);
 
-    // Rates display
+    // Rates display + tappable disclosure button (Play Store requirement)
     r.drawText('2% LEGENDARY · 8% EPIC · 28% RARE · 62% COMMON', W / 2, oy + 78, {
       size: 8, color: '#776699', font: 'monospace',
     });
+    const ratesBtnX = W / 2 - 50, ratesBtnY = oy + 86;
+    r.drawRoundRect(ratesBtnX, ratesBtnY, 100, 20, 4, '#110a22', '#553388', 0.8);
+    r.drawText('FULL ODDS INFO', W / 2, ratesBtnY + 12, { size: 7, color: '#9966ff', font: 'monospace' });
+    if (input.consumeTapInRegion(ratesBtnX, ratesBtnY, 100, 20)) {
+      this._showRatesDisclosure(r, W, H);
+    }
     if (pity >= SOFT_PITY_START) {
       r.drawText('SOFT PITY ACTIVE — LEGENDARY RATE RISING!', W / 2, oy + 92, {
         size: 9, color: '#ffcc00', style: 'bold', font: 'monospace',
@@ -168,6 +187,26 @@ export default class GachaScene {
 
     if (input.consumeTapInRegion(b1x, btnY, bW, bH))  this._performPull(1, save);
     if (input.consumeTapInRegion(b2x, btnY, bW, bH))  this._performPull(10, save);
+
+    // Daily free pull
+    const today = new Date().toISOString().slice(0, 10);
+    const freeAvailable = (save.dailyFreePull ?? '') !== today;
+    const freeBtnY = btnY - 54;
+    const freeBtnX = W / 2 - 80;
+    r.drawRoundRect(freeBtnX, freeBtnY, 160, 40, 7, freeAvailable ? '#0a2a1a' : '#111', freeAvailable ? '#00ffaa' : '#333', 0.9);
+    r.drawText(freeAvailable ? '🎁 FREE DAILY PULL' : 'FREE PULL — COME BACK TOMORROW', W / 2, freeBtnY + 22, {
+      size: freeAvailable ? 11 : 9, color: freeAvailable ? '#00ffaa' : '#555', style: 'bold'
+    });
+    if (freeAvailable && input.consumeTapInRegion(freeBtnX, freeBtnY, 160, 40)) {
+      const s = loadSave() as any;
+      s.dailyFreePull = today;
+      writeSave(s);
+      this.state = 'shaking';
+      this.timer = 0;
+      this.currentPull = this._generatePulls(1);
+      missions.recordPulls(1);
+      this.game.audio.play('menuSelect');
+    }
 
     r.drawText('< BACK', 46, 26, { size: 11, color: '#665588', font: 'monospace' });
   }
@@ -226,6 +265,7 @@ export default class GachaScene {
     this.state = 'shaking';
     this.timer = 0;
     this.currentPull = this._generatePulls(count);
+    missions.recordPulls(count);
   }
 
   _generatePulls(count: number): Array<{ skin: Skin; isNew: boolean; tier: string }> {
@@ -274,9 +314,21 @@ export default class GachaScene {
         save.gold += refunds[tier] ?? 100;
       }
       results.push({ skin, isNew, tier });
+      if (isNew) {
+        if (!save.newSkins) save.newSkins = [];
+        if (!save.newSkins.includes(skin.id)) save.newSkins.push(skin.id);
+      }
     }
 
     writeSave(save);
+    missions.recordSkinCollection();
+
+    // Trigger review prompt on first-ever legendary pull — high positive moment
+    const hasLegendary = results.some(r => r.tier === 'LEGENDARY');
+    if (hasLegendary) {
+      appReview.requestReview('first_legendary_pull');
+    }
+
     return results;
   }
 
@@ -289,8 +341,8 @@ export default class GachaScene {
       const progress = (pity - SOFT_PITY_START) / (HARD_PITY - SOFT_PITY_START);
       legRate = BASE_RATES.LEGENDARY + (1 - BASE_RATES.LEGENDARY) * progress;
     }
-    // Wishlist doubles the base legendary rate (capped at soft pity calc)
-    if (wishlist) legRate = Math.min(legRate * 2, legRate + 0.02);
+    // Wishlist doubles the legendary rate (capped at 1.0 during soft pity ramp)
+    if (wishlist) legRate = Math.min(legRate * 2, 1.0);
 
     const roll = Math.random();
     if (roll < legRate) return 'LEGENDARY';
@@ -352,10 +404,19 @@ export default class GachaScene {
       r.drawText(`${count}-PULL RESULTS  ·  ${newCount} NEW  ·  ${count - newCount} DUPLICATE`, cx, cy + 90, {
         size: 10, color: '#ffcc66', font: 'monospace',
       });
-      // Mini grid of all pulled skins
+      // Update scroll based on drag input
+      this.resultScroll = Math.max(
+        0,
+        Math.min(
+          (this.currentPull.length - 5) * 55,
+          this.resultScroll - (input.dragDeltaY || 0)
+        )
+      );
+      // Mini grid of all pulled skins (scrollable when > 5 results)
       this.currentPull.forEach((p, i) => {
         const col = i % 5, row = Math.floor(i / 5);
-        const px = cx - 100 + col * 44, py = cy + 110 + row * 28;
+        const px = cx - 100 + col * 44;
+        const py = cy + 110 + row * 28 - this.resultScroll;
         const c = (TIERS as any)[p.tier].color;
         r.drawRoundRect(px, py, 38, 22, 3, '#111', c, 0.85);
         r.drawText(p.skin.name.split(' ')[0], px + 19, py + 13, { size: 7, color: p.isNew ? '#fff' : '#666' });
@@ -374,6 +435,57 @@ export default class GachaScene {
     if (input.consumeTapInRegion(cx - 65, H - 90, 130, 38)) {
       this.state = 'idle';
       this.timer = 0;
+      this.resultScroll = 0;
+    }
+  }
+
+  // ── Rates Disclosure (Play Store / App Store requirement) ────
+  _showRatesDisclosure(_r: any, _W: number, _H: number) {
+    this._ratesModal = true;
+  }
+
+  _drawRatesModal(r: any, input: any) {
+    const W = r.W, H = r.H;
+    const mW = Math.min(W - 40, 360), mH = 280;
+    const mx = W / 2 - mW / 2, my = H / 2 - mH / 2;
+
+    r.drawRect(0, 0, W, H, 'rgba(0,0,0,0.75)');
+    r.drawRoundRect(mx, my, mW, mH, 10, '#0d0820', '#9966ff', 1);
+
+    r.drawText('DROP RATES', W / 2, my + 22, { size: 16, color: '#bb99ff', style: 'bold' });
+    r.drawText('All rates are per individual pull', W / 2, my + 40, { size: 8, color: '#887799', font: 'monospace' });
+
+    const lines = [
+      { label: 'COMMON',    rate: '62.00%', color: '#88cc88' },
+      { label: 'RARE',      rate: '28.00%', color: '#4488ff' },
+      { label: 'EPIC',      rate: '8.00%',  color: '#cc44ff' },
+      { label: 'LEGENDARY', rate: '2.00%',  color: '#ffaa00' },
+    ];
+    lines.forEach((l, i) => {
+      const ly = my + 68 + i * 30;
+      r.drawRect(mx + 20, ly - 10, mW - 40, 26, 'rgba(255,255,255,0.04)');
+      r.drawText(l.label, mx + 60, ly + 8, { size: 11, color: l.color, style: 'bold', align: 'left' });
+      r.drawText(l.rate, mx + mW - 60, ly + 8, { size: 11, color: l.color, align: 'right' });
+    });
+
+    const notes = [
+      'Soft pity begins at pull 70 — legendary rate rises linearly.',
+      'Hard pity: guaranteed legendary at pull 90.',
+      '10-pull guarantees at least 1 Rare or better.',
+      'Wishlist skin: 2× legendary pull rate toward chosen skin.',
+    ];
+    notes.forEach((n, i) => {
+      r.drawText('• ' + n, W / 2, my + 192 + i * 16, {
+        size: 7, color: '#776699', font: 'monospace', maxWidth: mW - 40,
+      });
+    });
+
+    // Close button
+    const closeY = my + mH - 36;
+    r.drawRoundRect(W / 2 - 50, closeY, 100, 28, 6, '#221133', '#9966ff', 0.9);
+    r.drawText('CLOSE', W / 2, closeY + 16, { size: 11, color: '#bb99ff' });
+    if (input.consumeTapInRegion(W / 2 - 50, closeY, 100, 28) || input.isKeyJustPressed('Escape')) {
+      this._ratesModal = false;
     }
   }
 

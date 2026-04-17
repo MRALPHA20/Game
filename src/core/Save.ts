@@ -6,10 +6,11 @@ const SAVE_KEY = 'shadow_ronin_save';
 // Save schema version. Bump this whenever the shape of DEFAULT_SAVE changes
 // in a way that older saves would otherwise silently lose data. Add a
 // matching entry in MIGRATIONS keyed on the OLD version it migrates from.
-const SAVE_VERSION = 2;
+const SAVE_VERSION = 4;
 
 export interface SaveData {
   version: number;
+  tutorialComplete?: boolean;
   selectedCharacter: string;
   selectedSkin: string;
   assistSkin: string | null;
@@ -97,9 +98,59 @@ export interface SaveData {
   titles: string[];
   activeTitle: string | null;
   passXp: number;
+  challenges: {
+    daily: Array<{ id: string; name: string; desc: string; goal: number; progress: number; reward: number; type: string; claimed?: boolean }>;
+    weekly: Array<{ id: string; name: string; desc: string; goal: number; progress: number; reward: number; type: string; claimed?: boolean }>;
+    lastReset: string;
+    lastWeeklyReset: string;
+  };
+  lastSyncAt: number;        // unix ms of last successful cloud sync (0 = never)
+  cloudSyncPending: boolean; // true when local save is ahead of cloud
+  gdprConsentShown: boolean; // true once the privacy/consent dialog has been shown
+  adPersonalization: boolean; // true = user accepted personalized ads
+  dailyFreePull: string;   // ISO date string of last free pull, '' if never
+  newSkins: string[];      // skin IDs pulled/obtained but not yet viewed in shop
 }
 
+const STARTER_SKIN_IDS = ['ronin', 'brawler', 'ninja', 'knight', 'monk', 'assassin'];
+
 const MIGRATIONS: Record<number, (save: any) => any> = {
+  3: (save) => {
+    save.gdprConsentShown = save.gdprConsentShown ?? false;
+    save.adPersonalization = save.adPersonalization ?? false;
+    // Ensure starter skins are always owned (retroactive for older saves)
+    if (!save.ownedSkins) save.ownedSkins = [];
+    for (const id of STARTER_SKIN_IDS) {
+      if (!save.ownedSkins.includes(id)) save.ownedSkins.push(id);
+    }
+    // Initialize challenges if missing
+    if (!save.challenges) {
+      save.challenges = {
+        daily: [
+          { id: 'wins',    name: 'Victor',        desc: 'Win 3 fights',               goal: 3,   progress: 0, reward: 200,  type: 'daily'  },
+          { id: 'combos',  name: 'Combo Master',  desc: 'Reach an 8-hit combo',       goal: 8,   progress: 0, reward: 150,  type: 'daily'  },
+          { id: 'damage',  name: 'Slayer',        desc: 'Deal 500 total damage',      goal: 500, progress: 0, reward: 250,  type: 'daily'  },
+          { id: 'arena',   name: 'Gladiator',     desc: 'Reach Wave 10 in Arena',     goal: 10,  progress: 0, reward: 300,  type: 'daily'  },
+          { id: 'perfect', name: 'Untouchable',   desc: 'Win a flawless fight',       goal: 1,   progress: 0, reward: 500,  type: 'daily'  },
+        ],
+        weekly: [
+          { id: 'wins_week',  name: 'Grand Champion', desc: 'Win 20 fights this week',  goal: 20,  progress: 0, reward: 1500, type: 'weekly' },
+          { id: 'arena_week', name: 'Endless Warrior',desc: 'Reach Wave 25 in Arena',   goal: 25,  progress: 0, reward: 2000, type: 'weekly' },
+          { id: 'w_fights_20',name: 'Road Warrior',   desc: 'Play 20 fights this week', goal: 20,  progress: 0, reward: 800,  type: 'weekly' },
+        ],
+        lastReset: '',
+        lastWeeklyReset: '',
+      };
+    }
+    save.dailyFreePull = save.dailyFreePull ?? '';
+    save.newSkins = save.newSkins ?? [];
+    return save;
+  },
+  2: (save) => {
+    save.lastSyncAt = save.lastSyncAt ?? 0;
+    save.cloudSyncPending = save.cloudSyncPending ?? false;
+    return save;
+  },
   1: (save) => {
     save.pityCount = save.pityCount ?? 0;
     save.wishlistSkin = save.wishlistSkin ?? null;
@@ -121,18 +172,19 @@ const MIGRATIONS: Record<number, (save: any) => any> = {
 
 const DEFAULT_SAVE: SaveData = {
   version: SAVE_VERSION,
+  tutorialComplete: false,
   // Selected character & skin
   selectedCharacter: 'ronin',
   selectedSkin: 'ronin',
   assistSkin: null,
-  ownedSkins: [],
+  ownedSkins: ['ronin', 'brawler', 'ninja', 'knight', 'monk', 'assassin'],
 
   // Player RPG stats
   level: 1,
   xp: 0,
   xpToNext: 100,
   gold: 200,
-  gems: 10,
+  gems: 150,
   skillPoints: 0,
 
   // Base stats
@@ -190,6 +242,28 @@ const DEFAULT_SAVE: SaveData = {
   titles: [],
   activeTitle: null,
   passXp: 0,
+  challenges: {
+    daily: [
+      { id: 'wins',    name: 'Victor',        desc: 'Win 3 fights',               goal: 3,   progress: 0, reward: 200,  type: 'daily'  },
+      { id: 'combos',  name: 'Combo Master',  desc: 'Reach an 8-hit combo',       goal: 8,   progress: 0, reward: 150,  type: 'daily'  },
+      { id: 'damage',  name: 'Slayer',        desc: 'Deal 500 total damage',      goal: 500, progress: 0, reward: 250,  type: 'daily'  },
+      { id: 'arena',   name: 'Gladiator',     desc: 'Reach Wave 10 in Arena',     goal: 10,  progress: 0, reward: 300,  type: 'daily'  },
+      { id: 'perfect', name: 'Untouchable',   desc: 'Win a flawless fight',       goal: 1,   progress: 0, reward: 500,  type: 'daily'  },
+    ],
+    weekly: [
+      { id: 'wins_week',  name: 'Grand Champion', desc: 'Win 20 fights this week',    goal: 20,  progress: 0, reward: 1500, type: 'weekly' },
+      { id: 'arena_week', name: 'Endless Warrior',desc: 'Reach Wave 25 in Arena',     goal: 25,  progress: 0, reward: 2000, type: 'weekly' },
+      { id: 'w_fights_20',name: 'Road Warrior',   desc: 'Play 20 fights this week',   goal: 20,  progress: 0, reward: 800,  type: 'weekly' },
+    ],
+    lastReset: '',
+    lastWeeklyReset: '',
+  },
+  lastSyncAt: 0,
+  cloudSyncPending: false,
+  gdprConsentShown: false,
+  adPersonalization: false,
+  dailyFreePull: '',
+  newSkins: [],
 
   // User Settings
   settings: {

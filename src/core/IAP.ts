@@ -6,6 +6,7 @@ import { loadSave, writeSave } from './Save.js';
 
 interface ProductReward {
   gold?: number;
+  gems?: number;
   items?: string[];
   unlockAll?: boolean;
   noAds?: boolean;
@@ -23,12 +24,12 @@ interface ProductInfo {
 }
 
 const PRODUCTS: Record<string, ProductInfo> = {
-  shadow_ronin_gems_50:   { id: 'shadow_ronin_gems_50',   type: 'consumable',     name: '200 Gold',       price: '$0.99', desc: 'A small pouch of gold', reward: { gold: 200 } },
-  shadow_ronin_gems_100:  { id: 'shadow_ronin_gems_100',  type: 'consumable',     name: '500 Gold',       price: '$1.99', desc: 'A handful of gold',     reward: { gold: 500 } },
-  shadow_ronin_gems_500:  { id: 'shadow_ronin_gems_500',  type: 'consumable',     name: '3,000 Gold',     price: '$4.99', desc: 'A chest of gold',       reward: { gold: 3000 } },
-  shadow_ronin_gems_1500: { id: 'shadow_ronin_gems_1500', type: 'consumable',     name: '10,000 Gold',    price: '$9.99', desc: 'A vault of gold',       reward: { gold: 10000 } },
-  shadow_ronin_gems_2500: { id: 'shadow_ronin_gems_2500', type: 'consumable',     name: '25,000 Gold',    price: '$19.99',desc: 'A king\'s ransom',      reward: { gold: 25000 } },
-  shadow_ronin_gems_5000: { id: 'shadow_ronin_gems_5000', type: 'consumable',     name: '60,000 Gold',    price: '$49.99',desc: 'Legendary fortune',     reward: { gold: 60000 } },
+  shadow_ronin_gems_50:   { id: 'shadow_ronin_gems_50',   type: 'consumable',     name: '50 Gems',        price: '$0.99', desc: 'A small pouch of gems',  reward: { gems: 50 } },
+  shadow_ronin_gems_100:  { id: 'shadow_ronin_gems_100',  type: 'consumable',     name: '120 Gems',       price: '$1.99', desc: 'A handful of gems',      reward: { gems: 120 } },
+  shadow_ronin_gems_500:  { id: 'shadow_ronin_gems_500',  type: 'consumable',     name: '650 Gems',       price: '$4.99', desc: 'A chest of gems',        reward: { gems: 650 } },
+  shadow_ronin_gems_1500: { id: 'shadow_ronin_gems_1500', type: 'consumable',     name: '1,800 Gems',     price: '$9.99', desc: 'A vault of gems',        reward: { gems: 1800 } },
+  shadow_ronin_gems_2500: { id: 'shadow_ronin_gems_2500', type: 'consumable',     name: '4,000 Gems',     price: '$19.99',desc: 'A king\'s hoard of gems', reward: { gems: 4000 } },
+  shadow_ronin_gems_5000: { id: 'shadow_ronin_gems_5000', type: 'consumable',     name: '10,000 Gems',    price: '$49.99',desc: 'Legendary gem trove',     reward: { gems: 10000 } },
   shadow_ronin_xp_boost:  { id: 'shadow_ronin_xp_boost',  type: 'consumable',     name: 'XP Boost Pack',  price: '$4.99', desc: '+10 levels, +5 skill points', reward: { levels: 10, skillPoints: 5 } },
   shadow_ronin_starter:   { id: 'shadow_ronin_starter',   type: 'non-consumable', name: 'Starter Pack',   price: '$2.99', desc: '1,000 gold + Iron Katana', reward: { gold: 1000, items: ['iron_katana'] } },
   shadow_ronin_premium:   { id: 'shadow_ronin_premium',   type: 'non-consumable', name: 'Premium Pack',   price: '$14.99',desc: '5,000 gold + Shadow Blade + unlock all', reward: { gold: 5000, items: ['shadow_blade'], unlockAll: true } },
@@ -68,7 +69,7 @@ class IAPManager {
       this.isNative = true;
       this._setupStore();
     } else {
-      console.log('[IAP] Browser mode — purchases are simulated');
+      if (import.meta.env?.DEV) console.log('[IAP] Browser mode — purchases are simulated');
       this.initialized = true;
     }
   }
@@ -94,7 +95,7 @@ class IAPManager {
 
     // Handle approved transactions
     store.when().approved((transaction: any) => {
-      console.log('[IAP] Transaction approved:', transaction.product.id);
+      if (import.meta.env?.DEV) console.log('[IAP] Transaction approved:', transaction.product.id);
       this._deliverPurchase(transaction.product.id);
       transaction.finish();
     });
@@ -107,7 +108,7 @@ class IAPManager {
     // Initialize the store
     store.initialize([CdvPurchase.Platform.GOOGLE_PLAY])
       .then(() => {
-        console.log('[IAP] Store initialized');
+        if (import.meta.env?.DEV) console.log('[IAP] Store initialized');
         this.initialized = true;
       })
       .catch((err: any) => {
@@ -150,6 +151,8 @@ class IAPManager {
     if (!pInfo) return;
 
     const save = loadSave();
+    const isFirstPurchase = !save.purchases || save.purchases.length === 0;
+
     if (pInfo.type === 'non-consumable') {
       this.purchasedNonConsumables.add(productId);
       if (!save.purchases) save.purchases = [];
@@ -158,8 +161,15 @@ class IAPManager {
 
     const reward = pInfo.reward;
     if (reward.gold) save.gold += reward.gold;
+    if (reward.gems) {
+      const gemsToAdd = (reward.gems || 0) * (isFirstPurchase && reward.gems ? 2 : 1);
+      save.gems = (save.gems || 0) + gemsToAdd;
+    }
     if (reward.items) reward.items.forEach((id: string) => { if (!save.inventory.includes(id)) save.inventory.push(id); });
-    if (reward.unlockAll) save.premiumUnlocked = true;
+    if (reward.unlockAll) {
+      save.premiumUnlocked = true;
+      (save as any).allSkinsUnlocked = true;
+    }
     if (reward.noAds) save.noAds = true;
     if (reward.levels) {
       for (let i = 0; i < reward.levels; i++) {
@@ -170,6 +180,9 @@ class IAPManager {
     if (reward.skillPoints) save.skillPoints += reward.skillPoints;
 
     writeSave(save);
+    if (isFirstPurchase && reward.gems) {
+      console.log('[IAP] First purchase bonus applied — gems doubled');
+    }
     this._notify(productId, pInfo);
   }
 

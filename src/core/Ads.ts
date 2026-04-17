@@ -10,24 +10,36 @@ class AdManager {
     this.isNative = false;
   }
 
-  async init() {
+  async init(personalized: boolean = false) {
     const windowAny = window as any;
     if (typeof window !== 'undefined' && windowAny.Capacitor && windowAny.Capacitor.isNativePlatform()) {
       this.isNative = true;
       try {
         await AdMob.initialize({
-          requestTrackingAuthorization: true,
+          requestTrackingAuthorization: false, // iOS only — handle via GDPR dialog
           testingDevices: [],
-          initializeForTesting: true,
+          initializeForTesting: false,
+          tagForChildDirectedTreatment: false,
+          tagForUnderAgeOfConsent: false,
         } as AdMobInitializationOptions);
+
+        // Non-personalized ads for non-consented users
+        if (!personalized) {
+          try {
+            await (AdMob as any).setRequestConfiguration?.({
+              maxAdContentRating: 'T',
+              tagForChildDirectedTreatment: false,
+              tagForUnderAgeOfConsent: false,
+            });
+          } catch {}
+        }
+
         this.initialized = true;
-        console.log('[Ads] AdMob initialized');
       } catch (err) {
         console.warn('[Ads] AdMob init failed:', err);
       }
-    } else {
-      console.log('[Ads] Browser mode — ads are simulated');
     }
+    // Browser/PWA: ads are simulated — no initialization needed
   }
 
   /**
@@ -39,7 +51,7 @@ class AdManager {
     if (!this.isNative) {
       // Simulation for dev
       return new Promise(resolve => {
-        console.log('[Ads] Showing mock rewarded ad...');
+        if (import.meta.env?.DEV) console.log('[Ads] Showing mock rewarded ad...');
         setTimeout(() => {
           const confirmed = confirm('DEV: Watch full ad for reward?');
           resolve(confirmed);
@@ -56,7 +68,7 @@ class AdManager {
         let rewardListener: any, dismissListener: any, failedListener: any;
 
         rewardListener = await AdMob.addListener(RewardAdPluginEvents.Rewarded, (reward) => {
-          console.log('[Ads] Reward earned:', reward);
+          if (import.meta.env?.DEV) console.log('[Ads] Reward earned:', reward);
           earned = true;
         });
 

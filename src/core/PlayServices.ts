@@ -3,39 +3,56 @@
 // with a no-op fallback for web/dev builds and a local queue so calls made
 // before sign-in still reach the backend eventually.
 //
-// Expected plugin global (any will be picked up):
-//   window.Capacitor.Plugins.GooglePlayGames
-//   window.Capacitor.Plugins.GameServices
-//
-// All methods are safe to call even if no plugin is installed.
+// BEFORE RELEASE:
+//   1. Set PLACEHOLDER_MODE = false
+//   2. Replace every 'CgkI_REPLACE_*' value with your real ID from
+//      Play Console → Play Games Services → Achievements / Leaderboards
+//   See ACHIEVEMENT_IDS.md for the full table of IDs to create.
+
+// When true, all reportAchievement / submitScore calls are silently skipped.
+// This prevents crashes during development before real Play Console IDs exist.
+const PLACEHOLDER_MODE = true;
 
 // Map internal game achievement IDs → Google Play Console achievement IDs.
-// Replace the right-hand string with your real Cgkx… ID from the Play Games
-// Services console once the plugin is installed and the console is set up.
-// See PLAYGAMES.md for setup instructions.
 const ACHIEVEMENT_MAP = {
-  first_blood: 'CgkI_REPLACE_first_blood',
-  warrior:     'CgkI_REPLACE_warrior',
-  champion:    'CgkI_REPLACE_champion',
-  legend:      'CgkI_REPLACE_legend',
-  combo_3:     'CgkI_REPLACE_combo_3',
-  combo_5:     'CgkI_REPLACE_combo_5',
-  combo_10:    'CgkI_REPLACE_combo_10',
-  arena_5:     'CgkI_REPLACE_arena_5',
-  arena_10:    'CgkI_REPLACE_arena_10',
-  arena_20:    'CgkI_REPLACE_arena_20',
-  rich:        'CgkI_REPLACE_rich',
-  collector:   'CgkI_REPLACE_collector',
-  chapter1:    'CgkI_REPLACE_chapter1',
-  chapter5:    'CgkI_REPLACE_chapter5',
-  chapter10:   'CgkI_REPLACE_chapter10',
-  level10:     'CgkI_REPLACE_level10',
-  level25:     'CgkI_REPLACE_level25',
+  // Combat
+  first_blood:       'CgkI_REPLACE_first_blood',
+  warrior:           'CgkI_REPLACE_warrior',
+  champion:          'CgkI_REPLACE_champion',
+  legend:            'CgkI_REPLACE_legend',
+  combo_3:           'CgkI_REPLACE_combo_3',
+  combo_5:           'CgkI_REPLACE_combo_5',
+  combo_10:          'CgkI_REPLACE_combo_10',
+  // Arena
+  arena_5:           'CgkI_REPLACE_arena_5',
+  arena_10:          'CgkI_REPLACE_arena_10',
+  arena_20:          'CgkI_REPLACE_arena_20',
+  // Progression
+  rich:              'CgkI_REPLACE_rich',
+  collector:         'CgkI_REPLACE_collector',
+  chapter1:          'CgkI_REPLACE_chapter1',
+  chapter5:          'CgkI_REPLACE_chapter5',
+  chapter10:         'CgkI_REPLACE_chapter10',
+  level10:           'CgkI_REPLACE_level10',
+  level25:           'CgkI_REPLACE_level25',
+  // New: Tower
+  tower_floor_25:    'CgkI_REPLACE_tower_floor_25',
+  tower_floor_50:    'CgkI_REPLACE_tower_floor_50',
+  tower_master:      'CgkI_REPLACE_tower_master',
+  // New: Roguelike
+  rogue_initiate:    'CgkI_REPLACE_rogue_initiate',
+  rogue_hero:        'CgkI_REPLACE_rogue_hero',
+  // New: Tournament
+  tournament_winner: 'CgkI_REPLACE_tournament_winner',
+  // New: Collection
+  all_chars_unlocked:'CgkI_REPLACE_all_chars_unlocked',
+  skin_collector_50: 'CgkI_REPLACE_skin_collector_50',
 };
 
 const LEADERBOARD_MAP: Record<string, string> = {
   arena_waves:      'CgkI_REPLACE_arena_waves',
   arena_score:      'CgkI_REPLACE_arena_score',
+  tower_floor:      'CgkI_REPLACE_tower_floor',
   global_rankings:  'CgkI_REPLACE_global_rankings',
 };
 
@@ -63,14 +80,14 @@ class PlayServicesManager {
       this.isNative = true;
       this.plugin = this._resolvePlugin();
       if (this.plugin) {
-        console.log('[PlayServices] Native plugin detected');
+        if (import.meta.env?.DEV) console.log('[PlayServices] Native plugin detected');
         try {
           await this.signIn();
         } catch (e: any) {
           console.warn('[PlayServices] Sign-in deferred:', e?.message || e);
         }
       } else {
-        console.log('[PlayServices] Native shell but no plugin installed');
+        if (import.meta.env?.DEV) console.log('[PlayServices] Native shell but no plugin installed');
       }
     }
     // Drain any calls queued before init finished
@@ -112,8 +129,8 @@ class PlayServicesManager {
   }
 
   async submitScore(leaderboardId: string, score: number) {
+    if (PLACEHOLDER_MODE) return; // real IDs not yet configured
     const id = LEADERBOARD_MAP[leaderboardId] || leaderboardId;
-    console.log(`[PlayServices] submitScore ${id}=${score}`);
     this._queueOrRun(() => {
       if (this.plugin?.submitScore) {
         this.plugin.submitScore({ leaderboardId: id, score }).catch((e: any) =>
@@ -122,21 +139,21 @@ class PlayServicesManager {
     });
   }
 
-  async showLeaderboard(leaderboardId: string) {
+  async showLeaderboard(leaderboardId: string, onUnavailable?: () => void) {
     const id = LEADERBOARD_MAP[leaderboardId] || leaderboardId;
-    console.log(`[PlayServices] showLeaderboard ${id}`);
-    if (!await this.signIn()) return;
+    if (import.meta.env?.DEV) console.log(`[PlayServices] showLeaderboard ${id}`);
+    if (!await this.signIn()) { onUnavailable?.(); return; }
     if (this.plugin?.showLeaderboard) {
       this.plugin.showLeaderboard({ leaderboardId: id }).catch((e: any) =>
         console.warn('[PlayServices] showLeaderboard error', e));
-    } else if (!this.isNative) {
-      alert(`Leaderboard: ${leaderboardId}\n(Install a Play Games plugin to enable)`);
+    } else {
+      onUnavailable?.();
     }
   }
 
   async unlockAchievement(achievementId: string) {
+    if (PLACEHOLDER_MODE) return; // real IDs not yet configured
     const id = (ACHIEVEMENT_MAP as Record<string, string>)[achievementId] || achievementId;
-    console.log(`[PlayServices] unlockAchievement ${id}`);
     this._queueOrRun(() => {
       if (this.plugin?.unlockAchievement) {
         this.plugin.unlockAchievement({ achievementId: id }).catch((e: any) =>

@@ -1143,6 +1143,176 @@ export const DIVE_ATTACK = {
   ],
 };
 
+export const AIR_SLASH = {
+  name: 'airSlash',
+  type: 'attack',
+  sound: 'slash',
+  frames: [
+    {
+      pose: {
+        spine: -HALF - 0.2,
+        upperArmR: -PI * 0.9, forearmR: -0.25,
+        upperArmL: -PI * 0.45, forearmL: -0.25,
+        upperLegL: HALF + 0.2, lowerLegL: HALF + 0.25,
+        upperLegR: HALF + 0.05, lowerLegR: HALF + 0.1,
+      },
+      duration: 70,
+    },
+    {
+      pose: {
+        spine: -HALF + 0.18,
+        upperArmR: 0.35, forearmR: 0.22,
+        upperArmL: -PI * 0.7, forearmL: -0.2,
+        upperLegL: HALF - 0.15, lowerLegL: HALF,
+        upperLegR: HALF - 0.05, lowerLegR: HALF + 0.05,
+      },
+      duration: 80,
+      easing: 'ease-out',
+      hitbox: { x: 20, y: -45, w: 70, h: 40 },
+      hitStart: 0.1, hitEnd: 0.92,
+      damage: 18,
+      knockback: 10,
+      hitstun: 260,
+    },
+    {
+      pose: {
+        spine: -HALF,
+        upperArmR: -PI * 0.4, forearmR: -0.35,
+      },
+      duration: 90,
+    },
+  ],
+};
+
+export const COUNTER_BURST = {
+  name: 'counterBurst',
+  type: 'special',
+  sound: 'special',
+  energyCost: 25,
+  frames: [
+    {
+      pose: {
+        spine: -HALF - 0.25,
+        upperArmL: -PI * 0.2, forearmL: -PI * 0.7,
+        upperArmR: -PI * 0.25, forearmR: -PI * 0.65,
+        upperLegL: HALF + 0.08, lowerLegL: HALF + 0.1,
+        upperLegR: HALF - 0.08, lowerLegR: HALF - 0.02,
+      },
+      duration: 90,
+    },
+    {
+      pose: {
+        spine: -HALF + 0.25,
+        upperArmL: -PI + 0.5, forearmL: 0.1,
+        upperArmR: 0.35, forearmR: 0.25,
+        upperLegL: HALF + 0.2, lowerLegL: HALF + 0.15,
+        upperLegR: HALF - 0.1, lowerLegR: HALF + 0.05,
+      },
+      duration: 110,
+      easing: 'ease-out',
+      hitbox: { x: 10, y: -55, w: 95, h: 60 },
+      hitStart: 0.05, hitEnd: 0.9,
+      damage: 30,
+      knockback: 16,
+      hitstun: 420,
+    },
+    {
+      pose: {},
+      duration: 180,
+    },
+  ],
+};
+
+// ── WALL BOUNCE — Intentional launcher into wall ──────────────────
+// High-knockback kick aimed at screen edge. If enemy is within 60px
+// of the wall, takeDamage() auto-detects the wall bounce reaction
+// and opens a 400ms follow-up window (counterWindow).
+export const WALL_BOUNCE = {
+  name: 'wallBounce',
+  type: 'special',
+  sound: 'kick',
+  energyCost: 20,
+  frames: [
+    { // Wind-up — pivot step forward
+      pose: {
+        spine: -HALF + 0.1,
+        upperArmL: -PI * 0.55, forearmL: -0.4,
+        upperArmR: -PI * 0.35, forearmR: -0.5,
+        upperLegL: HALF + 0.15, lowerLegL: HALF + 0.2,
+        upperLegR: HALF - 0.45, lowerLegR: HALF + 0.6,
+      },
+      duration: 120,
+      easing: 'ease-out',
+    },
+    { // Explosive side kick — pushes enemy toward wall
+      pose: {
+        spine: -HALF - 0.05,
+        upperArmL: -PI * 0.5, forearmL: -0.35,
+        upperArmR: -PI * 0.3, forearmR: -0.45,
+        upperLegR: 0.15, lowerLegR: -0.05,
+        upperLegL: HALF + 0.3, lowerLegL: HALF + 0.1,
+      },
+      duration: 80,
+      easing: 'ease-out',
+      hitbox: { x: 15, y: -10, w: 65, h: 45 },
+      hitStart: 0.05, hitEnd: 0.9,
+      damage: 14,
+      knockback: 18,   // High KB so takeDamage wall-bounce logic fires
+      hitstun: 280,
+    },
+    { // Recovery
+      pose: {
+        upperLegR: HALF + 0.1, lowerLegR: HALF,
+        upperLegL: HALF + 0.05, lowerLegL: HALF + 0.05,
+      },
+      duration: 200,
+    },
+  ],
+};
+
+export const ULTIMATE_STRIKE = {
+  name: 'ultimateStrike',
+  type: 'special',
+  sound: 'special',
+  energyCost: 80,
+  launcher: true,
+  frames: [
+    {
+      pose: {
+        spine: -HALF - 0.6,
+        upperArmR: -PI * 0.98, forearmR: -0.2,
+        upperArmL: -PI * 0.85, forearmL: -0.5,
+        upperLegL: HALF + 0.2, lowerLegL: HALF + 0.25,
+        upperLegR: HALF - 0.1, lowerLegR: HALF + 0.1,
+      },
+      duration: 220,
+      offsetX: -8,
+    },
+    {
+      pose: {
+        spine: -HALF + 0.45,
+        upperArmR: 0.55, forearmR: 0.35,
+        upperArmL: -PI * 0.3, forearmL: -0.15,
+        upperLegL: HALF + 0.35, lowerLegL: HALF + 0.15,
+        upperLegR: HALF + 0.05, lowerLegR: HALF + 0.12,
+      },
+      duration: 160,
+      easing: 'ease-out',
+      offsetX: 16,
+      hitbox: { x: 15, y: -70, w: 125, h: 85 },
+      hitStart: 0.08, hitEnd: 0.95,
+      damage: 48,
+      knockback: 20,
+      hitstun: 560,
+    },
+    {
+      pose: {},
+      duration: 260,
+      offsetX: 0,
+    },
+  ],
+};
+
 // ── PARRY STUN ANIMATION (played on attacker when parried) ──
 
 export const PARRY_STUN = {
@@ -1777,4 +1947,19 @@ export const KO_OVERRIDES = {
   kamehameha:  KO_KAMEHAMEHA,
   onePunch:    KO_ONE_PUNCH,
   flurrySlash: KO_FLURRY_SLASH,
+  lightning_storm: KO_KAMEHAMEHA,
+  titan_slam: KO_FLURRY_SLASH,
+  void_collapse: KO_KAMEHAMEHA,
+  rebirth_inferno: KO_ONE_PUNCH,
+  shadow_world: KO_KAMEHAMEHA,
+  hurricane_call: KO_KAMEHAMEHA,
+  blood_eruption: KO_FLURRY_SLASH,
+  prism_shatter: KO_KAMEHAMEHA,
+  system_override: KO_KAMEHAMEHA,
+  hellfire_throne: KO_ONE_PUNCH,
+  ancient_technique: KO_FLURRY_SLASH,
+  absolute_zero: KO_KAMEHAMEHA,
+  celestial_judgment: KO_ONE_PUNCH,
+  dark_world: KO_FLURRY_SLASH,
+  omega_rebirth: KO_ONE_PUNCH,
 };

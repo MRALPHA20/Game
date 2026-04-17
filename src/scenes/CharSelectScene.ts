@@ -1,336 +1,551 @@
-// ── Character Selection Scene ───────────────────────────────────
+// ── Character Selection Scene (Skin-as-Character) ───────────────
+// Every skin in the game is a playable character.
+// 290+ skins from Skins.ts appear in a scrollable paginated grid.
+// Owned skins are fully selectable; locked skins show a buy prompt.
+// Sets save.selectedSkin which drives every fight scene.
 
-import { CHARACTER_LIST, getCharacterById } from '../data/Characters.js';
+import { SKINS, TIERS, getSkinById, type Skin } from '../data/Skins.js';
 import { loadSave, writeSave } from '../core/Save.js';
 import Skeleton from '../fighter/Skeleton.js';
 import * as Moves from '../fighter/Moves.js';
 import Game from '../main.js';
 import Renderer from '../core/Renderer.js';
 
+type FilterTab = 'ALL' | 'OWNED' | 'COMMON' | 'RARE' | 'EPIC' | 'LEGENDARY';
+const FILTER_TABS: FilterTab[] = ['ALL', 'OWNED', 'COMMON', 'RARE', 'EPIC', 'LEGENDARY'];
+
+// Free starter skins that every player owns from the start
+const STARTER_SKIN_IDS = ['ronin', 'brawler', 'ninja', 'knight', 'monk', 'assassin'];
+
 export default class CharSelectScene {
   game: Game;
   returnTo: string;
   fightData: any;
-  selectedIndex: number;
-  previewSkeleton: Skeleton;
-  time: number;
-  confirmTimer: number;
+
+  _selectedSkinId: string;
+  _filterTab: FilterTab;
+  _scrollRow: number;
+  _scrollFrac: number;            // fractional drag accumulator (pixels → rows)
+  _needsInitialScroll: boolean;   // scroll-to-selected on first update
+  _previewSkeleton: Skeleton;
+  _confirmTimer: number;
+  _time: number;
+  _buyPromptSkinId: string | null;
 
   constructor(game: Game, returnTo: string, fightData: any) {
     this.game = game;
     this.returnTo = returnTo || 'campaign';
     this.fightData = fightData || null;
 
-    const save = loadSave();
-    const savedId = save.selectedCharacter || 'ronin';
-    this.selectedIndex = Math.max(0, CHARACTER_LIST.findIndex(c => c.id === savedId));
+    const save = loadSave() as any;
+    // Ensure starter skins are in ownedSkins
+    this._ensureStarterSkins(save);
 
-    // Preview skeleton
-    this.previewSkeleton = new Skeleton();
-    this.previewSkeleton.play(Moves.IDLE);
-    this._applyCharacterToPreview();
+    this._selectedSkinId = save.selectedSkin || 'ronin';
+    this._filterTab = 'OWNED';
+    this._scrollRow = 0;
+    this._scrollFrac = 0;
+    this._needsInitialScroll = true;  // resolved on first update() once we know COLS/screen size
+    this._confirmTimer = 0;
+    this._time = 0;
+    this._buyPromptSkinId = null;
 
-    this.time = 0;
-    this.confirmTimer = 0; // brief flash on confirm
+    this._previewSkeleton = new Skeleton();
+    this._previewSkeleton.play(Moves.IDLE);
+    this._refreshPreview();
   }
 
-  _applyCharacterToPreview() {
-    const char = CHARACTER_LIST[this.selectedIndex];
-    this.previewSkeleton = new Skeleton();
-    if (char.weapon) {
-      this.previewSkeleton.weapon = { ...char.weapon } as any;
-    } else {
-      this.previewSkeleton.weapon = null;
+  _ensureStarterSkins(save: any) {
+    if (!save.ownedSkins) save.ownedSkins = [];
+    let changed = false;
+    for (const id of STARTER_SKIN_IDS) {
+      if (!save.ownedSkins.includes(id)) {
+        save.ownedSkins.push(id);
+        changed = true;
+      }
     }
-    this.previewSkeleton.play(Moves.IDLE);
+    if (changed) writeSave(save);
+  }
+
+  _isOwned(skinId: string, ownedSkins: string[]): boolean {
+    return ownedSkins.includes(skinId);
+  }
+
+  _filteredSkins(ownedSkins: string[]): Skin[] {
+    switch (this._filterTab) {
+      case 'OWNED':     return SKINS.filter(s => this._isOwned(s.id, ownedSkins));
+      case 'COMMON':    return SKINS.filter(s => s.tier === 'COMMON');
+      case 'RARE':      return SKINS.filter(s => s.tier === 'RARE');
+      case 'EPIC':      return SKINS.filter(s => s.tier === 'EPIC');
+      case 'LEGENDARY': return SKINS.filter(s => s.tier === 'LEGENDARY');
+      default:          return SKINS;
+    }
+  }
+
+  _refreshPreview() {
+    const skin = getSkinById(this._selectedSkinId);
+    this._previewSkeleton = new Skeleton();
+    if (skin?.weapon) {
+      this._previewSkeleton.weapon = { ...skin.weapon } as any;
+    } else {
+      this._previewSkeleton.weapon = null;
+    }
+    this._previewSkeleton.play(Moves.IDLE);
+  }
+
+  _confirmSelection() {
+    const save = loadSave() as any;
+    if (!this._isOwned(this._selectedSkinId, save.ownedSkins || [])) return;
+
+    save.selectedSkin = this._selectedSkinId;
+    save.selectedCharacter = this._selectedSkinId;
+    writeSave(save);
+
+    if (this.fightData) {
+      this.game.startFight(this.fightData.chapter, this.fightData.si);
+    } else {
+      this.game.changeScene(this.returnTo || 'menu');
+    }
   }
 
   update(dt: number) {
-    this.time += dt;
+    this._time += dt;
     const r = this.game.renderer;
     const input = this.game.input;
     const W = r.W, H = r.H;
 
-    // Update preview skeleton
-    this.previewSkeleton.update(dt);
-    if (!this.previewSkeleton.isPlaying()) {
-      this.previewSkeleton.play(Moves.IDLE);
+    this._previewSkeleton.update(dt);
+    if (!this._previewSkeleton.isPlaying()) {
+      this._previewSkeleton.play(Moves.IDLE);
     }
 
-    // Confirm animation
-    if (this.confirmTimer > 0) {
-      this.confirmTimer -= dt;
-      if (this.confirmTimer <= 0) {
+    // Confirm flash then navigate
+    if (this._confirmTimer > 0) {
+      this._confirmTimer -= dt;
+      if (this._confirmTimer <= 0) {
         this._confirmSelection();
         return;
       }
     }
 
-    // Background
+    // ── Background ────────────────────────────────────────────
     r.drawRect(0, 0, W, H, '#080608');
 
-    // Subtle gradient overlay
-    r.drawGradientRect(0, 0, W, H, ['rgba(20,10,30,0.8)', 'rgba(5,2,8,0.9)'], 'linear');
-
-    // Title
-    r.drawText('CHOOSE YOUR FIGHTER', W / 2, 30, {
-      size: 22, color: '#ddaa44', style: 'bold', font: 'monospace',
-      shadow: '#ff8800', shadowBlur: 12,
+    // ── Title ─────────────────────────────────────────────────
+    r.drawText('CHOOSE YOUR FIGHTER', W / 2, 22, {
+      size: 18, color: '#ddaa44', style: 'bold', font: 'monospace',
+      shadow: '#ff8800', shadowBlur: 10,
     });
 
-    // Back button
-    const backTap = input.consumeTapInRegion(10, 10, 80, 35);
-    r.drawRoundRect(10, 10, 80, 30, 4, '#1a1008', '#664400', 0.8);
-    r.drawText('< BACK', 50, 25, { size: 11, color: '#cc8844', font: 'monospace' });
+    // ── Back button ───────────────────────────────────────────
+    const backTap = input.consumeTapInRegion(8, 6, 70, 28);
+    r.drawRoundRect(8, 6, 70, 26, 4, '#1a1008', '#664400', 0.8);
+    r.drawText('< BACK', 43, 19, { size: 10, color: '#cc8844', font: 'monospace' });
     if (backTap || input.isKeyJustPressed('Escape')) {
       this.game.audio.play('menuSelect');
-      if (this.returnTo === 'campaign') {
-        this.game.changeScene('campaign');
-      } else {
-        this.game.changeScene('menu');
-      }
+      this.game.changeScene(this.returnTo === 'campaign' ? 'campaign' : 'menu');
       return;
     }
 
-    // Layout: cards on left side, preview on right
+    const save = loadSave() as any;
+    const ownedSkins: string[] = save.ownedSkins || [];
+    const filtered = this._filteredSkins(ownedSkins);
+
+    // ── Filter tabs ───────────────────────────────────────────
+    const tabY = 36;
+    const tabH = 22;
+    const tabCount = FILTER_TABS.length;
+    const tabAreaW = W - 16;
+    const tabW = Math.floor(tabAreaW / tabCount);
+
+    for (let ti = 0; ti < tabCount; ti++) {
+      const tab = FILTER_TABS[ti];
+      const tx = 8 + ti * tabW;
+      const isActive = this._filterTab === tab;
+      const tabColor = isActive ? '#ddaa44' : '#555';
+      const tabBg   = isActive ? '#2a1e00' : '#111';
+
+      const tabTap = input.consumeTapInRegion(tx, tabY, tabW - 2, tabH);
+      r.drawRoundRect(tx, tabY, tabW - 2, tabH, 3, tabBg, tabColor, isActive ? 1 : 0.5);
+      r.drawText(tab, tx + (tabW - 2) / 2, tabY + tabH / 2, {
+        size: 7, color: tabColor, style: isActive ? 'bold' : 'normal', font: 'monospace',
+      });
+      if (tabTap) {
+        this._filterTab = tab;
+        this._scrollRow = 0;
+        this.game.audio.play('menuSelect');
+      }
+    }
+
+    // ── Grid layout ───────────────────────────────────────────
     const isWide = W > 600;
-    const cardAreaW = isWide ? W * 0.55 : W;
-    const previewAreaX = isWide ? W * 0.58 : 0;
-    const previewAreaW = isWide ? W * 0.42 : 0;
+    const gridAreaW = isWide ? Math.floor(W * 0.56) : W;
+    const previewX = isWide ? Math.floor(W * 0.58) : 0;
+    const previewW = isWide ? W - previewX - 6 : 0;
 
-    // Card grid: 2 rows x 3 columns
-    const cols = 3;
-    const rows = 2;
-    const cardPadX = 8;
-    const cardPadY = 6;
-    const gridStartY = 58;
-    const cardW = Math.min(180, (cardAreaW - cardPadX * (cols + 1)) / cols);
-    const cardH = isWide ? Math.min(130, (H - gridStartY - 80) / rows - cardPadY) : Math.min(100, (H * 0.55 - gridStartY) / rows - cardPadY);
-    const gridW = cols * cardW + (cols - 1) * cardPadX;
-    const gridStartX = (cardAreaW - gridW) / 2;
+    const COLS = 4;
+    const CARD_PAD = 4;
+    const gridStartY = tabY + tabH + 8;
+    const gridEndY = H - 50;
+    const gridH = gridEndY - gridStartY;
 
-    for (let i = 0; i < CHARACTER_LIST.length; i++) {
-      const char = CHARACTER_LIST[i];
-      const col = i % cols;
-      const row = Math.floor(i / cols);
-      const cx = gridStartX + col * (cardW + cardPadX);
-      const cy = gridStartY + row * (cardH + cardPadY);
-      const isSelected = i === this.selectedIndex;
+    const cardW = Math.floor((gridAreaW - CARD_PAD * (COLS + 1)) / COLS);
+    const cardH = Math.min(82, Math.floor(cardW * 0.88));
+    const ROWS_VISIBLE = Math.max(1, Math.floor((gridH - 2) / (cardH + CARD_PAD)));
+    const SKINS_PER_PAGE = COLS * ROWS_VISIBLE;
 
-      // Card tap
+    const totalRows = Math.ceil(filtered.length / COLS);
+    const maxScrollRow = Math.max(0, totalRows - ROWS_VISIBLE);
+    this._scrollRow = Math.min(this._scrollRow, maxScrollRow);
+
+    // On first update, scroll to show the currently selected skin
+    if (this._needsInitialScroll) {
+      this._needsInitialScroll = false;
+      const selIdx = filtered.findIndex(s => s.id === this._selectedSkinId);
+      if (selIdx >= 0) {
+        const targetRow = Math.floor(selIdx / COLS);
+        this._scrollRow = Math.min(maxScrollRow, Math.max(0, targetRow - Math.floor(ROWS_VISIBLE / 2)));
+      }
+    }
+
+    const startIdx = this._scrollRow * COLS;
+    const endIdx = Math.min(startIdx + SKINS_PER_PAGE, filtered.length);
+
+    // Skin count + page info
+    const ownedCount = ownedSkins.length;
+    const countLabel = this._filterTab === 'OWNED'
+      ? `${ownedCount} / ${SKINS.length} owned`
+      : `${filtered.length} fighters`;
+    const pageLabel = maxScrollRow > 0
+      ? `  (page ${this._scrollRow + 1}/${maxScrollRow + 1})`
+      : '';
+    r.drawText(countLabel + pageLabel, (gridAreaW - 40) / 2, gridStartY - 4, {
+      size: 7, color: '#444', font: 'monospace',
+    });
+
+    // ── Scroll arrows ─────────────────────────────────────────
+    const arrowW = 34;
+    const arrowX = gridAreaW - arrowW - 2;
+    if (this._scrollRow > 0) {
+      const upTap = input.consumeTapInRegion(arrowX, gridStartY, arrowW, 22);
+      r.drawRoundRect(arrowX, gridStartY, arrowW, 22, 3, '#1a1520', '#555', 0.8);
+      r.drawText('▲', arrowX + arrowW / 2, gridStartY + 11, { size: 11, color: '#aaa', font: 'monospace' });
+      if (upTap) { this._scrollRow--; this.game.audio.play('menuSelect'); }
+    }
+    if (this._scrollRow < maxScrollRow) {
+      const downTap = input.consumeTapInRegion(arrowX, gridEndY - 24, arrowW, 22);
+      r.drawRoundRect(arrowX, gridEndY - 24, arrowW, 22, 3, '#1a1520', '#555', 0.8);
+      r.drawText('▼', arrowX + arrowW / 2, gridEndY - 13, { size: 11, color: '#aaa', font: 'monospace' });
+      if (downTap) { this._scrollRow++; this.game.audio.play('menuSelect'); }
+    }
+
+    // ── Skin grid cards ───────────────────────────────────────
+    for (let idx = startIdx; idx < endIdx; idx++) {
+      const skin = filtered[idx];
+      const pos  = idx - startIdx;
+      const col  = pos % COLS;
+      const row  = Math.floor(pos / COLS);
+      const cx   = CARD_PAD + col * (cardW + CARD_PAD);
+      const cy   = gridStartY + row * (cardH + CARD_PAD);
+
+      const isSelected = skin.id === this._selectedSkinId;
+      const skinOwned  = this._isOwned(skin.id, ownedSkins);
+      const tierData   = TIERS[skin.tier] || TIERS.COMMON;
+      const borderCol  = isSelected ? tierData.color : (skinOwned ? tierData.border : '#2a2a2a');
+      const bgCol      = isSelected ? tierData.bgColor : (skinOwned ? '#0f0d12' : '#080808');
+
       const tap = input.consumeTapInRegion(cx, cy, cardW, cardH);
       if (tap) {
         this.game.audio.play('menuSelect');
-        this.selectedIndex = i;
-        this._applyCharacterToPreview();
+        if (isSelected && skinOwned) {
+          // Tap again on already-selected owned skin = confirm immediately
+          this._confirmTimer = 200;
+        } else {
+          this._selectedSkinId = skin.id;
+          this._refreshPreview();
+          this._buyPromptSkinId = skinOwned ? null : skin.id;
+        }
       }
 
-      // Card background
+      // Glow border for selected
       if (isSelected) {
-        // Glow border
-        r.drawRoundRect(cx - 2, cy - 2, cardW + 4, cardH + 4, 8, 'transparent', char.eyeColor, 0.9);
-        r.drawRoundRect(cx, cy, cardW, cardH, 6, '#1a1520', char.eyeColor, 1);
+        r.drawRoundRect(cx - 2, cy - 2, cardW + 4, cardH + 4, 7, 'transparent', tierData.color, 0.85);
+      }
+      r.drawRoundRect(cx, cy, cardW, cardH, 5, bgCol, borderCol, skinOwned ? 1 : 0.4);
+
+      // Tier color stripe at top
+      r.drawRect(cx + 2, cy + 2, cardW - 4, 3, tierData.color + '99');
+
+      // Skin name
+      const nameColor = isSelected ? tierData.color : (skinOwned ? '#ccc' : '#444');
+      const shortName = skin.name.length > 13 ? skin.name.substring(0, 12) + '.' : skin.name;
+      r.drawText(shortName, cx + cardW / 2, cy + 15, {
+        size: 7, color: nameColor, style: isSelected ? 'bold' : 'normal', font: 'monospace',
+      });
+
+      if (skinOwned) {
+        // Weapon type
+        r.drawText(skin.weaponType.substring(0, 8).toUpperCase(), cx + cardW / 2, cy + 27, {
+          size: 6, color: '#556', font: 'monospace',
+        });
+
+        // ATK bar
+        const barX = cx + 4;
+        const barMaxW = cardW - 8;
+        const labelW = 12;
+        const bw = barMaxW - labelW;
+        r.drawText('A', barX + labelW - 1, cy + cardH - 22, { size: 6, color: '#885544', font: 'monospace', align: 'right' });
+        r.drawBar(barX + labelW, cy + cardH - 26, bw, 5,
+          Math.min(skin.stats.attack / 25, 1), '#ff6644', 'rgba(255,255,255,0.05)', 'rgba(0,0,0,0.3)');
+
+        // HP bar
+        r.drawText('H', barX + labelW - 1, cy + cardH - 12, { size: 6, color: '#447755', font: 'monospace', align: 'right' });
+        r.drawBar(barX + labelW, cy + cardH - 16, bw, 5,
+          Math.min(skin.stats.maxHp / 220, 1), '#44cc44', 'rgba(255,255,255,0.05)', 'rgba(0,0,0,0.3)');
+
+        // Selected dot
+        if (isSelected) {
+          r.drawText('●', cx + cardW - 7, cy + 8, { size: 8, color: tierData.color, font: 'monospace' });
+        }
       } else {
-        r.drawRoundRect(cx, cy, cardW, cardH, 6, '#100d14', '#333', 0.7);
-      }
-
-      // Number key hint
-      r.drawText(`${i + 1}`, cx + 12, cy + 12, {
-        size: 9, color: '#555', font: 'monospace',
-      });
-
-      // Character name
-      r.drawText(char.name, cx + cardW / 2, cy + 16, {
-        size: 11, color: isSelected ? char.eyeColor : '#aaa', style: 'bold', font: 'monospace',
-      });
-
-      // Title
-      r.drawText(char.title, cx + cardW / 2, cy + 30, {
-        size: 8, color: '#777', font: 'monospace',
-      });
-
-      // Stat bars
-      const barStartY = cy + 42;
-      const barH = 5;
-      const barGap = 9;
-      const barX = cx + 8;
-      const barW = cardW - 16;
-      const labelW = 28;
-      const statBarW = barW - labelW - 4;
-
-      // Max stat values for normalization
-      const maxHp = 180, maxAtk = 20, maxDef = 14, maxSpd = 250;
-
-      const statDefs = [
-        { label: 'HP', val: char.stats.maxHp, max: maxHp, color: '#44cc44' },
-        { label: 'ATK', val: char.stats.attack, max: maxAtk, color: '#ff6644' },
-        { label: 'DEF', val: char.stats.defense, max: maxDef, color: '#4488ff' },
-        { label: 'SPD', val: char.stats.speed, max: maxSpd, color: '#ffcc00' },
-      ];
-
-      for (let s = 0; s < statDefs.length; s++) {
-        const sd = statDefs[s];
-        const sy = barStartY + s * barGap;
-        r.drawText(sd.label, barX + labelW - 2, sy + barH / 2, {
-          size: 7, color: '#888', font: 'monospace', align: 'right',
+        // Locked overlay
+        r.drawRect(cx + 1, cy + 20, cardW - 2, cardH - 21, 'rgba(0,0,0,0.65)');
+        r.drawText('LOCK', cx + cardW / 2, cy + cardH / 2 - 2, {
+          size: 7, color: '#443333', style: 'bold', font: 'monospace',
         });
-        r.drawBar(barX + labelW, sy, statBarW, barH,
-          sd.val / sd.max, sd.color, 'rgba(255,255,255,0.08)', 'rgba(255,255,255,0.1)');
-      }
-
-      // Crit chance text below bars
-      const critY = barStartY + statDefs.length * barGap + 2;
-      if (critY + 10 < cy + cardH) {
-        r.drawText(`CRIT: ${Math.round(char.stats.critChance * 100)}%`, cx + cardW / 2, critY + 4, {
-          size: 7, color: '#cc8844', font: 'monospace',
-        });
+        if (skin.iapOnly) {
+          r.drawText('IAP', cx + cardW / 2, cy + cardH - 9, {
+            size: 6, color: '#cc8844', font: 'monospace',
+          });
+        } else if (skin.cost > 0) {
+          r.drawText(`${skin.cost}g`, cx + cardW / 2, cy + cardH - 9, {
+            size: 6, color: '#886600', font: 'monospace',
+          });
+        }
       }
     }
 
-    // Preview area (right side on wide screens, bottom on narrow)
-    const selChar = CHARACTER_LIST[this.selectedIndex];
+    // ── Buy prompt overlay ────────────────────────────────────
+    if (this._buyPromptSkinId) {
+      const bSkin = getSkinById(this._buyPromptSkinId);
+      if (bSkin && !this._isOwned(this._buyPromptSkinId, ownedSkins)) {
+        this._drawBuyPrompt(r, input, W, H, bSkin, save);
+      } else {
+        this._buyPromptSkinId = null;
+      }
+    }
+
+    // ── Preview panel (wide: right side; narrow: none) ────────
+    const selSkin = getSkinById(this._selectedSkinId) || SKINS[0];
+    const selOwned = this._isOwned(this._selectedSkinId, ownedSkins);
 
     if (isWide) {
-      // Draw preview skeleton
-      const previewCenterX = previewAreaX + previewAreaW / 2;
-      const previewY = H * 0.55;
-
-      // Background panel
-      r.drawRoundRect(previewAreaX + 10, 55, previewAreaW - 20, H - 120, 8, 'rgba(15,10,20,0.7)', '#333', 0.5);
-
-      // Character name
-      r.drawText(selChar.name, previewCenterX, 78, {
-        size: 18, color: selChar.eyeColor, style: 'bold', font: 'monospace',
-        shadow: selChar.eyeColor, shadowBlur: 10,
-      });
-      r.drawText(selChar.title, previewCenterX, 96, {
-        size: 11, color: '#888', font: 'monospace',
-      });
-
-      // Description
-      this._drawWrappedText(r, selChar.desc, previewCenterX, 116, previewAreaW - 50, {
-        size: 9, color: '#999', font: 'monospace',
-      });
-
-      // Skeleton preview
-      const skeletonScale = selChar.bodyScale * 2.2;
-      r.drawSkeleton(this.previewSkeleton, previewCenterX, previewY, 1,
-        selChar.color, selChar.weaponGlow, skeletonScale);
-
-      // Draw eyes with character color
-      // Eyes are already drawn by drawSkeleton using weaponGlow fallback, which works for our setup
-
-      // Detailed stats panel
-      const statsY = previewY + 60;
-      const statsX = previewAreaX + 30;
-      const statsW = previewAreaW - 60;
-      const detailStats = [
-        { label: 'Health', val: selChar.stats.maxHp },
-        { label: 'Attack', val: selChar.stats.attack },
-        { label: 'Defense', val: selChar.stats.defense },
-        { label: 'Speed', val: selChar.stats.speed },
-        { label: 'Crit Rate', val: `${Math.round(selChar.stats.critChance * 100)}%` },
-        { label: 'Energy Regen', val: selChar.stats.energyRegen },
-      ];
-
-      for (let i = 0; i < detailStats.length; i++) {
-        const sy = statsY + i * 16;
-        if (sy > H - 65) break;
-        r.drawText(detailStats[i].label, statsX, sy, {
-          size: 9, color: '#888', font: 'monospace', align: 'left',
-        });
-        r.drawText(String(detailStats[i].val), statsX + statsW, sy, {
-          size: 9, color: selChar.eyeColor, font: 'monospace', align: 'right',
-        });
-      }
-    } else {
-      // Narrow layout: preview below cards
-      const previewY = H * 0.58;
-      const previewCenterX = W / 2;
-
-      r.drawRoundRect(10, previewY - 30, W - 20, H - previewY - 20, 8, 'rgba(15,10,20,0.7)', '#333', 0.5);
-
-      r.drawText(selChar.name, previewCenterX - 60, previewY - 12, {
-        size: 14, color: selChar.eyeColor, style: 'bold', font: 'monospace',
-      });
-
-      // Small skeleton preview
-      const skeletonScale = selChar.bodyScale * 1.5;
-      r.drawSkeleton(this.previewSkeleton, W * 0.8, previewY + 50, 1,
-        selChar.color, selChar.weaponGlow, skeletonScale);
-
-      // Description
-      this._drawWrappedText(r, selChar.desc, previewCenterX - 20, previewY + 10, W * 0.55, {
-        size: 8, color: '#999', font: 'monospace',
-      });
+      this._drawPreviewPanel(r, selSkin, selOwned, previewX, previewW, H);
     }
 
-    // SELECT button
+    // ── SELECT button ─────────────────────────────────────────
     const btnW = 160;
-    const btnH = 38;
-    const btnX = W / 2 - btnW / 2;
-    const btnY = H - 52;
+    const btnH = 36;
+    const btnCenterX = isWide ? previewX + previewW / 2 : W / 2;
+    const btnX = btnCenterX - btnW / 2;
+    const btnY = H - 44;
+    const tierData = TIERS[selSkin.tier] || TIERS.COMMON;
 
-    const btnTap = input.consumeTapInRegion(btnX, btnY, btnW, btnH);
-    const btnHover = this.confirmTimer > 0;
-
-    if (btnHover) {
-      r.drawRoundRect(btnX, btnY, btnW, btnH, 6, selChar.eyeColor, '#fff', 1);
-      r.drawText('SELECTED!', W / 2, btnY + btnH / 2, {
-        size: 14, color: '#000', style: 'bold', font: 'monospace',
+    if (!selOwned) {
+      r.drawRoundRect(btnX, btnY, btnW, btnH, 5, '#110808', '#331111', 0.9);
+      r.drawText('NOT OWNED', btnCenterX, btnY + btnH / 2, {
+        size: 11, color: '#553333', style: 'bold', font: 'monospace',
+      });
+    } else if (this._confirmTimer > 0) {
+      r.drawRoundRect(btnX, btnY, btnW, btnH, 5, tierData.color + 'aa', '#fff', 1);
+      r.drawText('SELECTED!', btnCenterX, btnY + btnH / 2, {
+        size: 13, color: '#000', style: 'bold', font: 'monospace',
       });
     } else {
-      r.drawRoundRect(btnX, btnY, btnW, btnH, 6, '#1a1520', selChar.eyeColor, 0.95);
-      r.drawText('SELECT', W / 2, btnY + btnH / 2, {
-        size: 14, color: selChar.eyeColor, style: 'bold', font: 'monospace',
+      const btnTap = input.consumeTapInRegion(btnX, btnY, btnW, btnH);
+      r.drawRoundRect(btnX, btnY, btnW, btnH, 5, '#1a1520', tierData.color, 0.95);
+      r.drawText('SELECT', btnCenterX, btnY + btnH / 2, {
+        size: 13, color: tierData.color, style: 'bold', font: 'monospace',
       });
-    }
-
-    if ((btnTap || input.isKeyJustPressed('Enter')) && this.confirmTimer <= 0) {
-      this.game.audio.play('menuSelect');
-      this.confirmTimer = 300;
-    }
-
-    // Keyboard: 1-6 to select
-    for (let i = 0; i < 6; i++) {
-      if (input.isKeyJustPressed(`Digit${i + 1}`)) {
+      if ((btnTap || input.isKeyJustPressed('Enter')) && this._confirmTimer <= 0) {
         this.game.audio.play('menuSelect');
-        this.selectedIndex = i;
-        this._applyCharacterToPreview();
+        this._confirmTimer = 250;
       }
     }
 
-    // Arrow key navigation
-    if (input.isKeyJustPressed('ArrowRight') || input.isKeyJustPressed('KeyD')) {
-      this.selectedIndex = (this.selectedIndex + 1) % 6;
-      this._applyCharacterToPreview();
+    // ── Touch drag scroll (mobile) ────────────────────────────
+    // dragDeltaY is negative when dragging up (scrolling down into content)
+    const dragDY = (input as any).dragDeltaY || 0;
+    if (Math.abs(dragDY) > 1) {
+      const rowH = cardH + CARD_PAD;
+      this._scrollFrac -= dragDY / rowH;   // drag up → scroll down
+      const snap = Math.round(this._scrollFrac);
+      if (snap !== 0) {
+        this._scrollRow = Math.max(0, Math.min(maxScrollRow, this._scrollRow + snap));
+        this._scrollFrac -= snap;
+      }
     }
-    if (input.isKeyJustPressed('ArrowLeft') || input.isKeyJustPressed('KeyA')) {
-      this.selectedIndex = (this.selectedIndex + 5) % 6;
-      this._applyCharacterToPreview();
-    }
+
+    // ── Keyboard scroll ───────────────────────────────────────
     if (input.isKeyJustPressed('ArrowDown') || input.isKeyJustPressed('KeyS')) {
-      this.selectedIndex = (this.selectedIndex + 3) % 6;
-      this._applyCharacterToPreview();
+      this._scrollRow = Math.min(maxScrollRow, this._scrollRow + 1);
     }
     if (input.isKeyJustPressed('ArrowUp') || input.isKeyJustPressed('KeyW')) {
-      this.selectedIndex = (this.selectedIndex + 3) % 6;
-      this._applyCharacterToPreview();
+      this._scrollRow = Math.max(0, this._scrollRow - 1);
     }
   }
 
-  _confirmSelection() {
-    const char = CHARACTER_LIST[this.selectedIndex];
-    const save = loadSave();
-    save.selectedCharacter = char.id;
-    writeSave(save);
+  _drawBuyPrompt(r: Renderer, input: any, W: number, H: number, skin: Skin, save: any) {
+    const tierData = TIERS[skin.tier] || TIERS.COMMON;
+    const pW = Math.min(270, W * 0.65);
+    const pH = skin.iapOnly ? 72 : 84;
+    const px = W / 2 - pW / 2;
+    const py = H - 148;
 
-    if (this.returnTo === 'campaign' && this.fightData) {
-      this.game.startFight(this.fightData.chapter, this.fightData.si);
-    } else if (this.returnTo === 'arena' && this.fightData) {
-      this.game.startFight(this.fightData.chapter, this.fightData.si);
+    r.drawRoundRect(px, py, pW, pH, 8, '#0d0a14', tierData.border, 1);
+
+    // Close button
+    const closeTap = input.consumeTapInRegion(px + pW - 26, py + 4, 22, 18);
+    r.drawText('✕', px + pW - 15, py + 13, { size: 10, color: '#666', font: 'monospace' });
+    if (closeTap || input.isKeyJustPressed('Escape')) { this._buyPromptSkinId = null; return; }
+
+    if (skin.iapOnly) {
+      r.drawText(`${skin.name}`, W / 2, py + 22, {
+        size: 11, color: tierData.color, style: 'bold', font: 'monospace',
+      });
+      r.drawText('Premium skin — visit Skin Shop to purchase', W / 2, py + 44, {
+        size: 8, color: '#888', font: 'monospace',
+      });
+      r.drawText(`${skin.iapPrice || 'IAP'}`, W / 2, py + 60, {
+        size: 9, color: '#ffaa44', font: 'monospace',
+      });
+      return;
+    }
+
+    const canAfford = (save.gold || 0) >= skin.cost;
+    r.drawText(`Unlock: ${skin.name}`, W / 2, py + 18, {
+      size: 11, color: tierData.color, style: 'bold', font: 'monospace',
+    });
+    r.drawText(
+      `${skin.cost}g  |  You have: ${save.gold || 0}g`,
+      W / 2, py + 34,
+      { size: 8, color: canAfford ? '#aaa' : '#ff5533', font: 'monospace' }
+    );
+
+    if (canAfford) {
+      const confW = 120, confH = 28;
+      const confX = W / 2 - confW / 2;
+      const confY = py + 48;
+      const confTap = input.consumeTapInRegion(confX, confY, confW, confH);
+      r.drawRoundRect(confX, confY, confW, confH, 4, '#1a1200', '#ffcc00', 1);
+      r.drawText(`UNLOCK  ${skin.cost}g`, W / 2, confY + 14, {
+        size: 9, color: '#ffcc00', style: 'bold', font: 'monospace',
+      });
+      if (confTap) {
+        save.gold -= skin.cost;
+        if (!save.ownedSkins) save.ownedSkins = [];
+        save.ownedSkins.push(skin.id);
+        writeSave(save);
+        this._buyPromptSkinId = null;
+        this.game.audio.play('menuSelect');
+      }
     } else {
-      this.game.changeScene(this.returnTo || 'campaign');
+      r.drawText(`Not enough gold`, W / 2, py + 60, {
+        size: 8, color: '#663322', font: 'monospace',
+      });
+    }
+  }
+
+  _drawPreviewPanel(r: Renderer, skin: Skin, owned: boolean, px: number, pw: number, H: number) {
+    const cx = px + pw / 2;
+    const tierData = TIERS[skin.tier] || TIERS.COMMON;
+
+    // Panel background
+    r.drawRoundRect(px + 4, 58, pw - 8, H - 108, 8, 'rgba(8,6,12,0.9)', '#1a1a22', 0.7);
+
+    // Tier badge
+    r.drawText(tierData.name.toUpperCase(), cx, 74, {
+      size: 9, color: tierData.color, style: 'bold', font: 'monospace',
+    });
+
+    // Skin name
+    r.drawText(skin.name, cx, 90, {
+      size: 15, color: tierData.color, style: 'bold', font: 'monospace',
+      shadow: tierData.color, shadowBlur: 8,
+    });
+    r.drawText(skin.title, cx, 106, {
+      size: 9, color: '#666', font: 'monospace',
+    });
+
+    // Skeleton preview
+    const skeletonScale = skin.bodyScale * 2.0;
+    const skeletonY = H * 0.46;
+    r.drawSkeleton(this._previewSkeleton, cx, skeletonY, 1, skin.color, skin.weaponGlow, skeletonScale);
+
+    // Stat bars
+    const statsY = skeletonY + 58;
+    const statsX = px + 14;
+    const statsW = pw - 28;
+    const labelW = 26;
+    const barW = statsW - labelW - 4;
+    const maxValues = [220, 25, 18, 300];
+    const barColors = ['#44cc44', '#ff6644', '#4488ff', '#ffcc00'];
+    const labels = ['HP', 'ATK', 'DEF', 'SPD'];
+    const vals = [skin.stats.maxHp, skin.stats.attack, skin.stats.defense, skin.stats.speed];
+
+    for (let i = 0; i < 4; i++) {
+      const sy = statsY + i * 15;
+      if (sy > H - 88) break;
+      r.drawText(labels[i], statsX + labelW - 2, sy + 4, {
+        size: 7, color: '#777', font: 'monospace', align: 'right',
+      });
+      r.drawBar(statsX + labelW + 2, sy, barW, 8,
+        Math.min(vals[i] / maxValues[i], 1), barColors[i],
+        'rgba(255,255,255,0.05)', 'rgba(0,0,0,0.3)');
+      r.drawText(String(vals[i]), statsX + statsW, sy + 4, {
+        size: 7, color: barColors[i], font: 'monospace', align: 'right',
+      });
+    }
+
+    // Crit chance
+    const critY = statsY + 4 * 15;
+    if (critY < H - 88) {
+      r.drawText(`CRIT: ${Math.round(skin.stats.critChance * 100)}%`, cx, critY + 4, {
+        size: 7, color: '#cc8844', font: 'monospace',
+      });
+    }
+
+    // Passive ability
+    const passiveY = critY + 18;
+    if (passiveY < H - 88 && skin.passive) {
+      r.drawText(`✦ ${skin.passive.name}`, cx, passiveY, {
+        size: 9, color: '#aa66ff', style: 'bold', font: 'monospace',
+      });
+      if (passiveY + 14 < H - 88) {
+        const desc = skin.passive.desc.length > 44
+          ? skin.passive.desc.substring(0, 42) + '…'
+          : skin.passive.desc;
+        r.drawText(desc, cx, passiveY + 14, {
+          size: 7, color: '#7744aa', font: 'monospace',
+        });
+      }
+    }
+
+    // Weapon type line
+    const weapY = passiveY + 32;
+    if (weapY < H - 88) {
+      r.drawText(`Weapon: ${skin.weaponType}`, cx, weapY, {
+        size: 8, color: '#555', font: 'monospace',
+      });
+    }
+
+    // Not-owned banner at bottom of panel
+    if (!owned) {
+      r.drawRoundRect(px + 8, H - 106, pw - 16, 20, 4, 'rgba(80,0,0,0.6)', '#551111', 0.9);
+      const lockLabel = skin.iapOnly ? 'Premium — Skin Shop' : `Locked — ${skin.cost}g`;
+      r.drawText(lockLabel, cx, H - 96, {
+        size: 8, color: '#aa3333', font: 'monospace',
+      });
     }
   }
 
@@ -338,7 +553,6 @@ export default class CharSelectScene {
     const words = text.split(' ');
     let line = '';
     let lineY = y;
-
     for (const word of words) {
       const testLine = line ? line + ' ' + word : word;
       const metrics = r.measureText(testLine, opts.size || 10, opts.font || 'monospace');
@@ -350,9 +564,6 @@ export default class CharSelectScene {
         line = testLine;
       }
     }
-    if (line) {
-      r.drawText(line, x, lineY, opts);
-    }
+    if (line) r.drawText(line, x, lineY, opts);
   }
 }
-

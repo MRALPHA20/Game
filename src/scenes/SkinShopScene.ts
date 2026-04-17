@@ -5,6 +5,7 @@ import { SKINS, TIERS, getSkinById, getTierInfo, applySkinStats } from '../data/
 import { loadSave, writeSave } from '../core/Save.js';
 import Skeleton from '../fighter/Skeleton.js';
 import iap from '../core/IAP.js';
+import { missions } from '../core/Missions.js';
 
 export default class SkinShopScene {
   game: any;
@@ -61,7 +62,7 @@ export default class SkinShopScene {
     const W = r.W, H = r.H;
     const save = loadSave();
     const ownedSkins = save.ownedSkins || [];
-    const allOwned = (save as any).allSkinsUnlocked || false;
+    const allOwned = (save as any).allSkinsUnlocked || !!save.premiumUnlocked;
     const equippedSkin = save.selectedSkin || 'ronin';
 
     r.drawRect(0, 0, W, H, '#080508');
@@ -196,11 +197,25 @@ export default class SkinShopScene {
         r.drawBar(listX + 14, cy + 40, cardW - 30, 5, pct, tier.color, 'rgba(0,0,0,0.3)');
       }
 
+      // NEW badge for recently obtained skins
+      const newSkins = (save as any).newSkins || [];
+      if (newSkins.includes(skin.id)) {
+        // Draw NEW badge in top-right corner of card
+        r.drawCircle(listX + cardW - 8, cy + 8, 10, '#ff3366', 1);
+        r.drawText('NEW', listX + cardW - 8, cy + 12, { size: 6, color: '#fff', style: 'bold' });
+      }
+
       // Click
       if (input.consumeTapInRegion(listX, cy + this.scrollY, cardW, cardH)) {
         this.game.audio.play('menuSelect');
         this.selected = i;
         this._updatePreview();
+        // Clear new badge on view
+        if (newSkins.includes(skin.id)) {
+          const s = loadSave() as any;
+          s.newSkins = (s.newSkins || []).filter((id: string) => id !== skin.id);
+          writeSave(s);
+        }
       }
     });
 
@@ -361,9 +376,10 @@ export default class SkinShopScene {
     if (save.gold < skin.cost) return;
     save.gold -= skin.cost;
     if (!save.ownedSkins) save.ownedSkins = [];
-    save.ownedSkins.push(skin.id);
+    if (!save.ownedSkins.includes(skin.id)) save.ownedSkins.push(skin.id);
     save.selectedSkin = skin.id;
     writeSave(save);
+    missions.recordSkinCollection();
     this.game.audio.play('victory');
     this._showMessage(`Unlocked ${skin.name}!`, getTierInfo(skin.tier).color);
   }
@@ -382,9 +398,10 @@ export default class SkinShopScene {
     if (result.success) {
       const save = loadSave();
       if (!save.ownedSkins) save.ownedSkins = [];
-      save.ownedSkins.push(skin.id);
+      if (!save.ownedSkins.includes(skin.id)) save.ownedSkins.push(skin.id);
       save.selectedSkin = skin.id;
       writeSave(save);
+      missions.recordSkinCollection();
       this.game.audio.play('victory');
       this._showMessage(`Unlocked ${skin.name}!`, '#ffaa00');
     } else {

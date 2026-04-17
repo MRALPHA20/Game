@@ -18,11 +18,12 @@ const TRIALS = [
 export default class DojoScene {
   game: any;
   time: number;
-  state: 'idle' | 'trial' | 'success';
+  state: 'idle' | 'trial' | 'success' | 'fail';
   timer: number;
   currentTrialIndex: number;
   inputHistory: string[];
   lastInputTime: number;
+  failMessage: string;
   controls: TouchControls;
   player!: Fighter;
   dummy: Fighter;
@@ -37,9 +38,10 @@ export default class DojoScene {
     this.inputHistory = [];
     this.lastInputTime = 0;
     
+    this.failMessage = '';
     this.controls = new TouchControls(game);
     this._setupPlayer();
-    
+
     this.dummy = new Fighter({
       name: 'Dojo Master', x: 100, facing: -1, maxHp: 9999, isPlayer: false
     });
@@ -47,7 +49,7 @@ export default class DojoScene {
 
   _setupPlayer() {
     const save = loadSave();
-    const skin = getSkinById(save.selectedSkin || 'ronin');
+    const skin = getSkinById(save.selectedSkin || save.selectedCharacter || 'ronin');
     const equipStats = getEquipmentStats(save.equipped);
     this.player = new Fighter({
       name: skin.name, isPlayer: true, facing: 1, x: -100,
@@ -72,15 +74,18 @@ export default class DojoScene {
       this.game.changeScene('menu'); return;
     }
 
-    // Freeze input during the success flourish so combo history can't bleed into next trial.
-    if (this.state !== 'success') {
+    // Freeze input during the success/fail flourish.
+    if (this.state !== 'success' && this.state !== 'fail') {
       this._handleInput(dt, input);
       this._checkTrialProgress();
-    } else if (this.timer > 2000) {
+    } else if (this.timer > 1200) {
+      const wasSuccess = this.state === 'success';
       this.state = 'idle';
       this.timer = 0;
       this.inputHistory = [];
-      this.currentTrialIndex = (this.currentTrialIndex + 1) % TRIALS.length;
+      if (wasSuccess) {
+        this.currentTrialIndex = (this.currentTrialIndex + 1) % TRIALS.length;
+      }
     }
 
     this.player.update(dt);
@@ -126,34 +131,60 @@ export default class DojoScene {
 
   _checkTrialProgress() {
     const trial = TRIALS[this.currentTrialIndex];
-    if (!trial) return;
+    if (!trial || this.inputHistory.length === 0) return;
 
-    // Check if the last N inputs match the sequence
     const seq = trial.sequence;
+
+    // Check full match first
     if (this.inputHistory.length >= seq.length) {
-        const lastInputs = this.inputHistory.slice(-seq.length);
-        const match = seq.every((val, idx) => val === lastInputs[idx]);
-        if (match) {
-            this._onTrialSuccess(trial);
-            this.inputHistory = [];
-        }
+      const lastInputs = this.inputHistory.slice(-seq.length);
+      if (seq.every((val, idx) => val === lastInputs[idx])) {
+        this._onTrialSuccess(trial);
+        this.inputHistory = [];
+        return;
+      }
+    }
+
+    // Fail detection: check if any suffix of inputHistory matches a prefix of seq.
+    // If nothing matches, the last input broke the chain.
+    const lastAction = this.inputHistory[this.inputHistory.length - 1];
+    const longestMatch = (() => {
+      for (let len = Math.min(seq.length - 1, this.inputHistory.length); len >= 1; len--) {
+        const slice = this.inputHistory.slice(-len);
+        if (slice.every((val, idx) => val === seq[idx])) return len;
+      }
+      return 0;
+    })();
+
+    // If no suffix of inputHistory forms a valid prefix of seq, the chain is broken
+    if (longestMatch === 0) {
+      this._onTrialFail(lastAction);
     }
   }
 
   _onTrialSuccess(trial: any) {
     const save = loadSave();
     if (!save.completedTrials) save.completedTrials = [];
-    
+
     if (!save.completedTrials.includes(trial.id)) {
         save.gold += trial.reward;
         if (trial.gems) save.gems += trial.gems;
         save.completedTrials.push(trial.id);
         writeSave(save);
     }
-    
+
     this.game.audio.play('victory');
     this.state = 'success';
     this.timer = 0;
+  }
+
+  _onTrialFail(wrongInput: string) {
+    this.failMessage = `WRONG! "${wrongInput.toUpperCase()}" breaks the chain`;
+    this.state = 'fail';
+    this.timer = 0;
+    this.inputHistory = [];
+    this.game.audio.play('error');
+    this.game.input.vibrate(40);
   }
 
   _draw(r: any) {
@@ -171,17 +202,27 @@ export default class DojoScene {
         r.drawRoundRect(W/2 - 150, 20, 300, 80, 8, 'rgba(0,0,0,0.7)', '#ffaa00');
         r.drawText(`TRIAL ${this.currentTrialIndex + 1}: ${trial.name}`, W/2, 40, { size: 16, color: '#fff', style: 'bold' });
         
-        // Sequence display
+        // Sequence display — highlight steps matched so far as a prefix
         const seqX = W/2 - (trial.sequence.length * 40)/2;
-        trial.sequence.forEach((step, i) => {
-            const active = this.inputHistory.includes(step); // Simple highlight
-            r.drawText(step.toUpperCase(), seqX + i * 45, 75, { size: 10, color: active ? '#00ffaa' : '#888' });
+        let matchedLen = 0;
+        for (let len = Math.min(trial.sequence.length - 1, this.inputHistory.length); len >= 1; len--) {
+          const slice = this.inputHistory.slice(-len);
+          if (slice.every((val: string, idx: number) => val === trial.sequence[idx])) { matchedLen = len; break; }
+        }
+        trial.sequence.forEach((step: string, i: number) => {
+            const done = i < matchedLen;
+            const color = this.state === 'fail' ? '#ff4444' : done ? '#00ffaa' : '#888';
+            r.drawText(step.toUpperCase(), seqX + i * 45, 75, { size: 10, color });
             if (i < trial.sequence.length - 1) r.drawText('>', seqX + i * 45 + 22, 75, { size: 10, color: '#444' });
         });
     }
 
     if (this.state === 'success') {
         r.drawText('SUCCESS!', W/2, H/2, { size: 40, color: '#00ffaa', style: 'bold', shadow: '#000', shadowBlur: 10 });
+    } else if (this.state === 'fail') {
+        r.drawText('WRONG INPUT!', W/2, H/2 - 20, { size: 32, color: '#ff3333', style: 'bold', shadow: '#000', shadowBlur: 10 });
+        r.drawText(this.failMessage, W/2, H/2 + 20, { size: 13, color: '#ff8888' });
+        r.drawText('Try again from the start', W/2, H/2 + 44, { size: 11, color: '#aaa' });
     }
 
     this.controls.draw(r);

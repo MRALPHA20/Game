@@ -77,12 +77,16 @@ export class SkinRenderer {
     scale: number, facing: number,
   ): void {
     const p = getSkinPalette(skin);
-    const sway = anim === 'run' ? Math.sin(frame * 0.4) * 3 : (anim === 'idle' ? Math.sin(frame * 0.08) * 1 : 0);
-    const bob = anim === 'run' ? Math.abs(Math.sin(frame * 0.4)) * 2 : 0;
-    const swing = (anim === 'attack' || anim === 'special') ? Math.sin(frame * 0.6) * 10 : 0;
-    const tuck = anim === 'jump' ? 6 : 0;
+    const f = skin.features || {};
+    const sway = anim === 'run' ? Math.sin(frame * 0.4) * 4 : (anim === 'idle' ? Math.sin(frame * 0.1) * 2 : 0);
+    const bob = anim === 'run' ? Math.abs(Math.sin(frame * 0.4)) * 3 : 0;
+    const swing = (anim === 'attack' || anim === 'special') ? Math.sin(frame * 0.8) * 15 : 0;
+    const tuck = anim === 'jump' ? 10 : 0;
     const hurt = anim === 'hurt' ? 0.6 : 1;
     const dead = anim === 'death' ? 0.3 : 1;
+    const bodyW = f.bodyType === 'bulky' ? 42 : f.bodyType === 'slim' ? 28 : 34;
+    const armorW = f.bodyType === 'armored' ? bodyW + 6 : bodyW;
+    const headR = f.headType === 'helmet' ? 17 : 15;
 
     ctx.save();
     ctx.translate(x, y - bob);
@@ -91,60 +95,186 @@ export class SkinRenderer {
     ctx.globalAlpha = hurt * dead;
 
     ctx.shadowColor = p.glow;
-    ctx.shadowBlur = 18;
+    ctx.shadowBlur = 25;
+    ctx.filter = `drop-shadow(0 0 10px ${p.glow})`;
 
-    // Aura ring
-    ctx.fillStyle = p.glow;
-    ctx.globalAlpha = 0.08 * hurt * dead;
-    ctx.beginPath();
-    ctx.arc(0, -55, 55, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = hurt * dead;
+    if (f.auraColor) {
+      ctx.strokeStyle = f.auraColor;
+      ctx.lineWidth = 4;
+      ctx.globalAlpha = 0.24 * hurt * dead;
+      ctx.beginPath();
+      ctx.arc(0, -68, 56, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = hurt * dead;
+    }
 
-    // Legs
+    // Base limbs
     ctx.fillStyle = p.secondary;
-    ctx.fillRect(-10, -40 + tuck, 8, 40 - tuck);
-    ctx.fillRect(2, -40 + tuck, 8, 40 - tuck);
-
-    // Boots
-    ctx.fillStyle = p.accent;
-    ctx.fillRect(-12, -4 + tuck, 10, 4);
-    ctx.fillRect(0, -4 + tuck, 10, 4);
+    ctx.fillRect(-12, -40 + tuck, 10, 40 - tuck);
+    ctx.fillRect(2, -40 + tuck, 10, 40 - tuck);
+    ctx.fillRect(-26 + sway, -90 + swing, 9, 45);
+    ctx.fillRect(17 - sway, -90 - swing, 9, 45);
 
     // Torso
     ctx.fillStyle = p.primary;
-    ctx.fillRect(-15, -92, 30, 52);
-
-    // Belt
-    ctx.fillStyle = p.accent;
-    ctx.fillRect(-15, -46, 30, 4);
-
-    // Shoulders
-    ctx.fillStyle = p.secondary;
-    ctx.fillRect(-18, -92, 8, 8);
-    ctx.fillRect(10, -92, 8, 8);
-
-    // Arms
-    ctx.fillStyle = p.primary;
-    ctx.fillRect(-23 + sway, -86 + swing, 7, 44);
-    ctx.fillRect(16 - sway, -86 - swing, 7, 44);
-
-    // Hands
-    ctx.fillStyle = p.accent;
-    ctx.fillRect(-23 + sway, -46 + swing, 7, 5);
-    ctx.fillRect(16 - sway, -46 - swing, 7, 5);
-
-    // Head
-    ctx.fillStyle = p.secondary;
     ctx.beginPath();
-    ctx.arc(0, -104, 12, 0, Math.PI * 2);
+    ctx.moveTo(-armorW / 2, -95);
+    ctx.lineTo(armorW / 2, -92);
+    ctx.lineTo(bodyW / 2, -38);
+    ctx.lineTo(-bodyW / 2, -38);
+    ctx.closePath();
     ctx.fill();
 
+    if (f.bodyType === 'armored') {
+      ctx.fillStyle = p.accent;
+      ctx.fillRect(-10, -82, 20, 8);
+      ctx.fillStyle = p.secondary;
+      ctx.fillRect(-8, -64, 16, 6);
+    } else if (f.bodyType === 'robed') {
+      ctx.fillStyle = p.secondary;
+      ctx.beginPath();
+      ctx.moveTo(-16, -40);
+      ctx.lineTo(16, -40);
+      ctx.lineTo(24, 2);
+      ctx.lineTo(-24, 2);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    if (f.extras?.includes('cape')) {
+      ctx.fillStyle = p.secondary;
+      ctx.beginPath();
+      ctx.moveTo(-10, -92);
+      ctx.lineTo(8, -88);
+      ctx.lineTo(26, -8);
+      ctx.lineTo(-4, -20);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    if (f.extras?.includes('scarf')) {
+      ctx.fillStyle = p.accent;
+      ctx.fillRect(-16, -92, 30, 6);
+      ctx.beginPath();
+      ctx.moveTo(8, -88);
+      ctx.lineTo(16, -84);
+      ctx.lineTo(6, -20);
+      ctx.lineTo(0, -24);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    if (f.extras?.includes('shoulder_pads')) {
+      ctx.fillStyle = p.secondary;
+      ctx.beginPath();
+      ctx.arc(-18, -88, 8, 0, Math.PI * 2);
+      ctx.arc(18, -88, 8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Head
+    ctx.fillStyle = p.primary;
+    ctx.beginPath();
+    ctx.arc(0, -110, headR, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (f.headType === 'hood' || f.headType === 'mask') {
+      ctx.fillStyle = '#101018';
+      ctx.fillRect(-14, -112, 28, 18);
+    }
+    if (f.headType === 'helmet') {
+      ctx.fillStyle = p.secondary;
+      ctx.fillRect(-14, -118, 28, 10);
+      ctx.fillStyle = p.accent;
+      ctx.fillRect(-10, -111, 20, 4);
+    }
+    if (f.headType === 'mohawk' || f.headType === 'spiky') {
+      ctx.fillStyle = p.accent;
+      ctx.beginPath();
+      ctx.moveTo(-4, -128);
+      ctx.lineTo(0, -140);
+      ctx.lineTo(4, -128);
+      ctx.lineTo(8, -138);
+      ctx.lineTo(12, -126);
+      ctx.lineTo(-8, -126);
+      ctx.closePath();
+      ctx.fill();
+    }
+    if (f.headType === 'horns') {
+      ctx.fillStyle = p.accent;
+      ctx.beginPath();
+      ctx.moveTo(-8, -120); ctx.lineTo(-16, -132); ctx.lineTo(-10, -116);
+      ctx.moveTo(8, -120); ctx.lineTo(16, -132); ctx.lineTo(10, -116);
+      ctx.fill();
+    }
+
+    // Hands / belt / marks
+    ctx.shadowBlur = 0;
+    ctx.filter = 'none';
+    ctx.fillStyle = p.secondary;
+    ctx.fillRect(-18, -48, 36, 6); // Belt
+    ctx.fillRect(-26 + sway, -50 + swing, 9, 8);
+    ctx.fillRect(17 - sway, -50 - swing, 9, 8);
+    if (f.markings) {
+      ctx.fillStyle = f.markings;
+      ctx.fillRect(-10, -70, 20, 2);
+      ctx.fillRect(-4, -104, 8, 2);
+    }
+
     // Eyes
-    ctx.shadowBlur = 6;
     ctx.fillStyle = p.accent;
-    ctx.fillRect(-6, -107, 3, 3);
-    ctx.fillRect(3, -107, 3, 3);
+    ctx.shadowColor = p.accent;
+    ctx.shadowBlur = 10;
+    if (f.eyeShape === 'visor') {
+      ctx.fillRect(-10, -114, 20, 4);
+    } else {
+      const eyeCount = Math.max(1, Math.min(4, f.eyeCount || 2));
+      const step = eyeCount === 1 ? 0 : 6;
+      for (let i = 0; i < eyeCount; i++) {
+        const ox = eyeCount === 1 ? 0 : (i - (eyeCount - 1) / 2) * step;
+        if (f.eyeShape === 'slit') ctx.fillRect(ox - 2, -114, 4, 2);
+        else if (f.eyeShape === 'wide') ctx.fillRect(ox - 3, -115, 6, 4);
+        else ctx.fillRect(ox - 2, -114, 4, 4);
+      }
+    }
+
+    // Weapon silhouettes
+    const weaponColor = p.glow;
+    ctx.fillStyle = weaponColor;
+    if (f.weaponShape === 'dual_blades') {
+      ctx.save();
+      ctx.translate(18 - sway, -54 - swing);
+      ctx.rotate(-0.6);
+      ctx.fillRect(0, -2, 18, 3);
+      ctx.restore();
+      ctx.save();
+      ctx.translate(-20 + sway, -54 + swing);
+      ctx.rotate(0.6);
+      ctx.fillRect(-18, -2, 18, 3);
+      ctx.restore();
+    } else if (f.weaponShape === 'staff') {
+      ctx.save();
+      ctx.translate(22 - sway, -60 - swing);
+      ctx.rotate(-0.2);
+      ctx.fillRect(0, -1.5, 46, 3);
+      ctx.restore();
+    } else if (f.weaponShape === 'hammer') {
+      ctx.save();
+      ctx.translate(22 - sway, -58 - swing);
+      ctx.rotate(-0.4);
+      ctx.fillRect(0, -2, 30, 4);
+      ctx.fillRect(20, -7, 12, 14);
+      ctx.restore();
+    } else if (f.weaponShape === 'gauntlets') {
+      ctx.fillRect(-28 + sway, -58 + swing, 10, 10);
+      ctx.fillRect(18 - sway, -58 - swing, 10, 10);
+    } else {
+      ctx.save();
+      ctx.translate(22 - sway, -58 - swing);
+      ctx.rotate(-0.5);
+      ctx.fillRect(0, -2, 34, 4);
+      ctx.restore();
+    }
 
     ctx.restore();
   }

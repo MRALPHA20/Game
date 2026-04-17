@@ -6479,7 +6479,7 @@ export const SKINS: Skin[] = [
     features: { headType: 'beast', bodyType: 'normal', extras: ['wings_fire', 'tail'], weaponShape: 'lance', auraColor: '#ddaa00', auraIntensity: 0.4, markings: '#ffdd44', eyeCount: 2, eyeShape: 'slit' },
   },
   {
-    id: 'black_panther_beast', category: 'BEAST', name: 'Black Panther', title: 'The Silent Hunter',
+    id: 'black_panther_beast', category: 'BEAST', name: 'Midnight Panther', title: 'The Silent Hunter',
     desc: 'No sound, no warning, no mercy. Just a shadow that hits faster than instinct.',
     tier: 'EPIC', free: false, cost: 4500,
     stats: { maxHp: 100, attack: 19, defense: 5, speed: 215, critChance: 0.18, energyRegen: 12 },
@@ -6827,7 +6827,7 @@ export const SKINS: Skin[] = [
     koFinisher: 'shadow_world',
   },
   {
-    id: 'storm_emperor_legend', category: 'ELEMENTAL', name: 'Storm Emperor', title: 'The Hurricane Throne',
+    id: 'storm_emperor_legend', category: 'ELEMENTAL', name: 'Tempest Emperor', title: 'The Hurricane Throne',
     desc: 'Controls all weather. The hurricane is his front door. Lightning is his signature.',
     tier: 'LEGENDARY', free: false, cost: 16000,
     stats: { maxHp: 125, attack: 22, defense: 9, speed: 175, critChance: 0.14, energyRegen: 13 },

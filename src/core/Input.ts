@@ -138,11 +138,11 @@ export default class Input {
     // Gamepad
     this.gamepads = {};
     window.addEventListener('gamepadconnected', (e: any) => {
-      console.log('[Input] Gamepad connected:', e.gamepad.id);
+      if (import.meta.env?.DEV) console.log('[Input] Gamepad connected:', e.gamepad.id);
       this.gamepads[e.gamepad.index] = e.gamepad;
     });
     window.addEventListener('gamepaddisconnected', (e: any) => {
-      console.log('[Input] Gamepad disconnected');
+      if (import.meta.env?.DEV) console.log('[Input] Gamepad disconnected');
       delete this.gamepads[e.gamepad.index];
     });
 

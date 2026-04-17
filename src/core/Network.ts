@@ -15,7 +15,7 @@ export class NetworkManager {
     
     this.peer.on('open', (id) => {
       this.id = id;
-      console.log('[Network] My Peer ID:', id);
+      if (import.meta.env?.DEV) console.log('[Network] My Peer ID:', id);
     });
 
     this.peer.on('connection', (conn) => {
@@ -40,7 +40,7 @@ export class NetworkManager {
     if (!this.conn) return;
 
     this.conn.on('open', () => {
-      console.log('[Network] Connected to:', this.conn!.peer);
+      if (import.meta.env?.DEV) console.log('[Network] Connected to:', this.conn!.peer);
       this.remoteId = this.conn!.peer;
       if (this.onConnectedCallback) this.onConnectedCallback();
     });
@@ -50,7 +50,7 @@ export class NetworkManager {
     });
 
     this.conn.on('close', () => {
-      console.log('[Network] Connection closed');
+      if (import.meta.env?.DEV) console.log('[Network] Connection closed');
       this.conn = null;
     });
   }
