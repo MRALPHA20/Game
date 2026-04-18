@@ -15,8 +15,8 @@ import kotlin.math.*
 class Audio(private val context: Context) {
 
     var enabled = true
-    var volume = 0.7f
-    var musicVolume = 0.5f
+    private var sfxVolume = 0.7f
+    private var bgmVolume = 0.5f
 
     private val sampleRate = 44100
     private val attrs = AudioAttributes.Builder()
@@ -33,8 +33,8 @@ class Audio(private val context: Context) {
 
     fun resume() { }
 
-    fun setVolume(v: Float) { volume = v.coerceIn(0f, 1f) }
-    fun setMusicVolume(v: Float) { musicVolume = v.coerceIn(0f, 1f) }
+    fun setVolume(v: Float) { sfxVolume = v.coerceIn(0f, 1f) }
+    fun setMusicVolume(v: Float) { bgmVolume = v.coerceIn(0f, 1f) }
 
     fun play(name: String) {
         if (!enabled) return
@@ -80,7 +80,7 @@ class Audio(private val context: Context) {
             .setTransferMode(AudioTrack.MODE_STATIC)
             .build()
         track.write(samples, 0, samples.size)
-        track.setVolume(volume)
+        track.setVolume(sfxVolume)
         track.play()
         Thread.sleep((samples.size * 1000L / sampleRate) + 50)
         track.release()
@@ -95,7 +95,7 @@ class Audio(private val context: Context) {
             val env = exp(-t * 25f)
             val osc = sin(2 * PI * 180f * t * (1f - t * 5f)).toFloat()
             val noise = (Math.random().toFloat() * 2f - 1f) * 0.3f
-            ((osc * 0.7f + noise) * env * volume * 16000).toInt().toShort()
+            ((osc * 0.7f + noise) * env * sfxVolume * 16000).toInt().toShort()
         }
     }
 
@@ -106,7 +106,7 @@ class Audio(private val context: Context) {
             val env = exp(-t * 15f)
             val osc = sin(2 * PI * 100f * t * (1f - t * 3f)).toFloat()
             val noise = (Math.random().toFloat() * 2f - 1f) * 0.4f
-            ((osc * 0.6f + noise * 0.6f) * env * volume * 18000).toInt().toShort()
+            ((osc * 0.6f + noise * 0.6f) * env * sfxVolume * 18000).toInt().toShort()
         }
     }
 
@@ -116,7 +116,7 @@ class Audio(private val context: Context) {
             val t = i.toFloat() / sampleRate
             val env = exp(-t * 40f)
             val osc = sin(2 * PI * 80f * exp(-t * 20.0).toFloat() * t).toFloat()
-            ((osc + (Math.random().toFloat() * 0.4f - 0.2f)) * env * volume * 15000).toInt().toShort()
+            ((osc + (Math.random().toFloat() * 0.4f - 0.2f)) * env * sfxVolume * 15000).toInt().toShort()
         }
     }
 
@@ -127,7 +127,7 @@ class Audio(private val context: Context) {
             val env = exp(-t * 10f)
             val low = sin(2 * PI * 60f * t).toFloat() * 0.7f
             val noise = (Math.random().toFloat() * 2f - 1f) * 0.5f
-            ((low + noise) * env * volume * 20000).toInt().toShort()
+            ((low + noise) * env * sfxVolume * 20000).toInt().toShort()
         }
     }
 
@@ -137,7 +137,7 @@ class Audio(private val context: Context) {
             val t = i.toFloat() / sampleRate
             val env = exp(-t * 30f)
             val osc = sin(2 * PI * 880f * t).toFloat()
-            (osc * env * volume * 10000).toInt().toShort()
+            (osc * env * sfxVolume * 10000).toInt().toShort()
         }
     }
 
@@ -148,7 +148,7 @@ class Audio(private val context: Context) {
             val env = exp(-t * 5f)
             val freq = 200f * exp(-t * 3.0).toFloat()
             val osc = sin(2 * PI * freq * t).toFloat()
-            (osc * env * volume * 14000).toInt().toShort()
+            (osc * env * sfxVolume * 14000).toInt().toShort()
         }
     }
 
@@ -159,7 +159,7 @@ class Audio(private val context: Context) {
             val env = exp(-t * 20f)
             val freq = 400f + t * 200f
             val osc = sin(2 * PI * freq * t).toFloat()
-            (osc * env * volume * 8000).toInt().toShort()
+            (osc * env * sfxVolume * 8000).toInt().toShort()
         }
     }
 
@@ -170,7 +170,7 @@ class Audio(private val context: Context) {
             val env = exp(-t * 25f)
             val osc = sin(2 * PI * 600f * t).toFloat()
             val osc2 = sin(2 * PI * 900f * t).toFloat()
-            ((osc + osc2) * 0.5f * env * volume * 8000).toInt().toShort()
+            ((osc + osc2) * 0.5f * env * sfxVolume * 8000).toInt().toShort()
         }
     }
 
@@ -182,7 +182,7 @@ class Audio(private val context: Context) {
             val noteIdx = (t / dur * notes.size).toInt().coerceIn(0, notes.size - 1)
             val env = sin(PI * (t % (dur / notes.size) / (dur / notes.size))).toFloat()
             val osc = sin(2 * PI * notes[noteIdx] * t).toFloat()
-            (osc * env * volume * 10000).toInt().toShort()
+            (osc * env * sfxVolume * 10000).toInt().toShort()
         }
     }
 
@@ -192,7 +192,7 @@ class Audio(private val context: Context) {
             val t = i.toFloat() / sampleRate
             val env = exp(-t * 15f)
             val osc = sin(2 * PI * 1200f * t).toFloat() + sin(2 * PI * 1800f * t).toFloat()
-            (osc * 0.5f * env * volume * 8000).toInt().toShort()
+            (osc * 0.5f * env * sfxVolume * 8000).toInt().toShort()
         }
     }
 
@@ -202,7 +202,7 @@ class Audio(private val context: Context) {
             val t = i.toFloat() / sampleRate
             val env = (1f - t / dur) * sin(PI * t / dur).toFloat()
             val sweep = sin(2 * PI * (200f + t * 600f) * t).toFloat()
-            (sweep * env * volume * 12000).toInt().toShort()
+            (sweep * env * sfxVolume * 12000).toInt().toShort()
         }
     }
 
@@ -216,7 +216,7 @@ class Audio(private val context: Context) {
             val noteT = t % noteLen
             val env = sin(PI * noteT / noteLen).toFloat()
             val osc = sin(2 * PI * melody[noteIdx] * t).toFloat()
-            (osc * env * volume * 10000).toInt().toShort()
+            (osc * env * sfxVolume * 10000).toInt().toShort()
         }
     }
 
@@ -226,7 +226,7 @@ class Audio(private val context: Context) {
             val t = i.toFloat() / sampleRate
             val env = exp(-t * 10f)
             val osc = sin(2 * PI * 200f * t).toFloat() * (if ((t * 20).toInt() % 2 == 0) 1f else -1f)
-            (osc * env * volume * 12000).toInt().toShort()
+            (osc * env * sfxVolume * 12000).toInt().toShort()
         }
     }
 
@@ -237,7 +237,7 @@ class Audio(private val context: Context) {
             val env = exp(-t * 8f)
             val osc = sin(2 * PI * 1400f * t).toFloat() * 0.5f +
                       sin(2 * PI * 1750f * t).toFloat() * 0.5f
-            (osc * env * volume * 8000).toInt().toShort()
+            (osc * env * sfxVolume * 8000).toInt().toShort()
         }
     }
 
@@ -249,7 +249,7 @@ class Audio(private val context: Context) {
             val freq = 300f + t * 800f  // rising frequency sweep
             val osc = sin(2 * PI * freq * t).toFloat() * 0.6f +
                       sin(2 * PI * freq * 1.5f * t).toFloat() * 0.4f
-            (osc * env * volume * 10000).toInt().toShort()
+            (osc * env * sfxVolume * 10000).toInt().toShort()
         }
     }
 
@@ -299,7 +299,7 @@ class Audio(private val context: Context) {
             val bass = sin(2 * PI * baseFreq * t).toFloat() * 0.4f
             val mid = sin(2 * PI * baseFreq * 2f * t + beat * 0.1f).toFloat() * 0.2f
             val env = (1f - abs(beat) * 0.2f).coerceIn(0.5f, 1f)
-            ((bass + mid) * env * musicVolume * 6000).toInt().toShort()
+            ((bass + mid) * env * bgmVolume * 6000).toInt().toShort()
         }
     }
 

@@ -107,13 +107,13 @@ class DojoScene(private val game: Game) : Scene {
         }
 
         if (!lessonComplete && feedback.isEmpty()) {
-            handleComboInput()
+            handleComboInput(dt)
         }
 
         drawScene()
     }
 
-    private fun handleComboInput() {
+    private fun handleComboInput(dt: Float) {
         val lesson = lessons[currentLessonIndex]
         val expectedBtn = lesson.sequence.getOrNull(stepIndex) ?: return
 

@@ -250,6 +250,16 @@ export default class Fighter {
   set critChance(v) { this._combat.critChance = v; }
   get specials() { return this._skeleton.specials; }
   set specials(v) { this._skeleton.specials = v; }
+  get color() { return this._skeleton.color; }
+  set color(v) { this._skeleton.color = v || '#0a0a0a'; }
+  get eyeColor() { return this._skeleton.eyeColor; }
+  set eyeColor(v) { this._skeleton.eyeColor = v || '#ff4400'; }
+  get weaponGlow() { return this._skeleton.weaponGlow; }
+  set weaponGlow(v) { this._skeleton.weaponGlow = v || null; }
+  get bodyScale() { return this._skeleton.bodyScale; }
+  set bodyScale(v) { this._skeleton.bodyScale = v || 1; }
+  get features() { return this._skeleton.features; }
+  set features(v) { this._skeleton.features = v || null; }
 
   get invulnFrames() { return this._combat.invulnFrames; }
   set invulnFrames(v) { this._combat.invulnFrames = v; }

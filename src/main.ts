@@ -36,6 +36,7 @@ import playServices from './core/PlayServices.js';
 import replay from './core/Replay.js';
 import offline from './core/Offline.js';
 import { App } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import { missions } from './core/Missions.js';
 
 export default class Game {
@@ -756,7 +757,9 @@ export default class Game {
   }
 }
 
-if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+const isAndroidAppAssetsHost = typeof window !== 'undefined' && window.location.hostname === 'appassets.androidplatform.net';
+
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator && !Capacitor.isNativePlatform() && !isAndroidAppAssetsHost) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch((err) => {
       console.warn('[PWA] service worker registration failed', err);

@@ -52,6 +52,10 @@ class PlayServices(private val activity: Activity) {
     private val gamesClient by lazy { PlayGames.getGamesSignInClient(activity) }
 
     fun init() {
+        if (PLACEHOLDER_MODE) {
+            signedIn = false
+            return
+        }
         gamesClient.isAuthenticated.addOnCompleteListener { task ->
             signedIn = task.isSuccessful && task.result.isAuthenticated
             if (!signedIn) signIn()
@@ -77,7 +81,7 @@ class PlayServices(private val activity: Activity) {
     }
 
     fun showLeaderboard(leaderboardKey: String, onUnavailable: (() -> Unit)? = null) {
-        if (!signedIn) { onUnavailable?.invoke(); return }
+        if (PLACEHOLDER_MODE || !signedIn) { onUnavailable?.invoke(); return }
         val realId = LEADERBOARD_MAP[leaderboardKey] ?: leaderboardKey
         PlayGames.getLeaderboardsClient(activity)
             .getLeaderboardIntent(realId)
@@ -86,7 +90,7 @@ class PlayServices(private val activity: Activity) {
     }
 
     fun showAchievements() {
-        if (!signedIn) return
+        if (PLACEHOLDER_MODE || !signedIn) return
         PlayGames.getAchievementsClient(activity)
             .achievementsIntent
             .addOnSuccessListener { intent -> activity.startActivityForResult(intent, 9002) }

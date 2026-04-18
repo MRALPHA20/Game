@@ -1069,7 +1069,10 @@ clear(dt: number = 0) {
     // Usually handled by Weather class, but if we need a centralized call:
   }
 
-  private parseColor(color: string): number {
+  private parseColor(color: string | null | undefined): number {
+    if (!color || typeof color !== 'string') {
+      return 0xffffff;
+    }
     if (color.startsWith('#')) {
       return parseInt(color.slice(1), 16);
     }

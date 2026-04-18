@@ -76,6 +76,13 @@ class PlayServicesManager {
   }
 
   async init() {
+    // In placeholder/dev mode we intentionally skip native sign-in to avoid
+    // Play Games runtime errors before real Console IDs are configured.
+    if (PLACEHOLDER_MODE) {
+      this.isSignedIn = false;
+      return;
+    }
+
     if (typeof window !== 'undefined' && (window as any).Capacitor?.isNativePlatform?.()) {
       this.isNative = true;
       this.plugin = this._resolvePlugin();
