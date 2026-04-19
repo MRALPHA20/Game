@@ -127,13 +127,13 @@ export default class Renderer {
     const g = new PIXI.Graphics();
     
     // Circle at 0,0 size 64x64
-    g.fill(0xffffff).circle(32, 32, 32).fill();
+    g.circle(32, 32, 32).fill({ color: 0xffffff });
     
     // Capsule at 64,0 size 128x32, radius 16
-    g.fill(0xffffff).roundRect(64, 0, 128, 32, 16).fill();
+    g.roundRect(64, 0, 128, 32, 16).fill({ color: 0xffffff });
     
     // Ring at 192, 0 size 64x64
-    g.stroke({ color: 0xffffff, width: 4 }).circle(224, 32, 28).stroke();
+    g.circle(224, 32, 28).stroke({ color: 0xffffff, width: 4 });
 
     const atlasTexture = this.app.renderer.generateTexture(g);
     
@@ -300,9 +300,8 @@ clear(dt: number = 0) {
     this.graphicsStack.push(this.currentGraphics!);
     const nextGfx = this.getGfx();
     const maskGfx = this.getGfx();
-    maskGfx.fill(0xffffff);
     maskGfx.rect(x, y, w, h);
-    maskGfx.fill();
+    maskGfx.fill(0xffffff);
     nextGfx.mask = maskGfx;
     this.maskStack.push(maskGfx);
     this.currentGraphics = nextGfx;
@@ -428,9 +427,8 @@ clear(dt: number = 0) {
   drawRect(x: number, y: number, w: number, h: number, color: string, alpha: number = 1, parent: PIXI.Container = this.uiContainer) {
     const g = (parent === this.worldContainer && this.currentGraphics === this.uiGraphics) ? this.worldGraphics : this.currentGraphics!;
     const c = this.parseColor(color);
-    g.fill({ color: c, alpha });
     g.rect(x, y, w, h);
-    g.fill();
+    g.fill({ color: c, alpha });
   }
 
   drawCircle(x: number, y: number, r: number, color: string, alpha: number = 1, parent: PIXI.Container = this.uiContainer) {
@@ -464,17 +462,15 @@ clear(dt: number = 0) {
   drawArc(x: number, y: number, r: number, startAngle: number, endAngle: number, color: string, width: number = 1, alpha: number = 1, parent: PIXI.Container = this.worldContainer) {
     const g = (parent === this.worldContainer && this.currentGraphics === this.uiGraphics) ? this.worldGraphics : this.currentGraphics!;
     const c = this.parseColor(color);
-    g.stroke({ color: c, width, alpha });
     g.arc(x, y, r, startAngle, endAngle);
-    g.stroke();
+    g.stroke({ color: c, width, alpha });
   }
 
   drawEllipse(x: number, y: number, rx: number, ry: number, color: string, alpha: number = 1, parent: PIXI.Container = this.worldContainer) {
     const g = (parent === this.worldContainer && this.currentGraphics === this.uiGraphics) ? this.worldGraphics : this.currentGraphics!;
     const c = this.parseColor(color);
-    g.fill({ color: c, alpha });
     g.ellipse(x, y, rx, ry);
-    g.fill();
+    g.fill({ color: c, alpha });
   }
 
   drawGradientRect(x: number, y: number, w: number, h: number, colors: string[], type: 'linear' | 'radial' = 'linear') {
@@ -483,21 +479,19 @@ clear(dt: number = 0) {
     if (type === 'linear') {
         const gradient = new PIXI.FillGradient(x, y, x, y + h);
         colors.forEach((c, i) => gradient.addColorStop(i / (colors.length - 1), this.parseColor(c)));
+        g.rect(x, y, w, h);
         g.fill({ fill: gradient });
     } else {
-        // Simple fallback for radial: just use the first color or a circle
+        g.rect(x, y, w, h);
         g.fill({ color: this.parseColor(colors[0]) });
     }
-    g.rect(x, y, w, h);
-    g.fill();
   }
 
   drawRadialGradientCircle(x: number, y: number, r: number, colors: string[], parent: PIXI.Container = this.uiContainer) {
     const g = (parent === this.worldContainer && this.currentGraphics === this.uiGraphics) ? this.worldGraphics : this.currentGraphics!;
     const c = this.parseColor(colors[0]);
-    g.fill({ color: c, alpha: 1 });
     g.circle(x, y, r);
-    g.fill();
+    g.fill({ color: c, alpha: 1 });
   }
 
   setCamera(screenX: number, screenY: number, zoom: number = 1) {
@@ -537,15 +531,9 @@ clear(dt: number = 0) {
     const g = this.uiGraphics;
     const c = this.parseColor(color);
     
-    if (stroke) {
-      const sc = this.parseColor(stroke);
-      g.stroke({ color: sc, width: 2, alpha });
-    }
-    
-    g.fill({ color: c, alpha });
     g.roundRect(x, y, w, h, r);
-    g.fill();
-    if (stroke) g.stroke();
+    g.fill({ color: c, alpha });
+    if (stroke) g.stroke({ color: this.parseColor(stroke), width: 2, alpha });
   }
 
   drawText(text: string, x: number, y: number, opts: TextOptions = {}) {
@@ -586,9 +574,8 @@ clear(dt: number = 0) {
     this.drawRect(x, y, w, h, bgColor);
     if (borderColor) {
         const g = this.uiGraphics;
-        g.stroke({ color: this.parseColor(borderColor), width: 1 });
         g.rect(x, y, w, h);
-        g.stroke();
+        g.stroke({ color: this.parseColor(borderColor), width: 1 });
     }
     this.drawRect(x, y, w * Math.max(0, Math.min(1, pct)), h, color);
   }
@@ -606,9 +593,8 @@ clear(dt: number = 0) {
   drawImpactFrame(alpha: number) {
     if (alpha <= 0) return;
     const g = this.flashGraphics;
-    g.fill({ color: 0xffffff, alpha: alpha * 0.3 });
     g.rect(0, 0, this.W, this.H);
-    g.fill();
+    g.fill({ color: 0xffffff, alpha: alpha * 0.3 });
     
     // Impact Bloom
     this.bloomFilter.strength = alpha * 20;
@@ -623,9 +609,8 @@ clear(dt: number = 0) {
     for (let i = 0; i < 3; i++) {
         const r = radius * (1 - i * 0.3);
         const a = alpha * (0.3 + i * 0.2);
-        g.fill({ color: c, alpha: a });
         g.circle(x, y, r);
-        g.fill();
+        g.fill({ color: c, alpha: a });
     }
   }
 
@@ -678,9 +663,8 @@ clear(dt: number = 0) {
   drawScreenFlash(color: string, alpha: number) {
     if (alpha <= 0) return;
     const g = this.flashGraphics;
-    g.fill({ color: this.parseColor(color), alpha });
     g.rect(0, 0, this.W, this.H);
-    g.fill();
+    g.fill({ color: this.parseColor(color), alpha });
   }
 
   drawScreenShake(intensity: number, dirX: number = 0, dirY: number = 0) {
@@ -751,7 +735,7 @@ clear(dt: number = 0) {
     // Dynamic parts drawn to worldGraphics or separate bgDynamicGraphics
   }
 
-  drawSkeleton(skeleton: any, x: number, y: number, facing: number, color: string, glow: string | null = null, scale: number = 1, features: any = {}) {
+  drawSkeleton(skeleton: any, x: number, y: number, facing: number, color: string | number | null | undefined, glow: string | number | null = null, scale: number = 1, features: any = {}) {
     const c = this.parseColor(color);
     const gc = glow ? this.parseColor(glow) : c;
     const s = skeleton.skeleton || skeleton;
@@ -1069,19 +1053,38 @@ clear(dt: number = 0) {
     // Usually handled by Weather class, but if we need a centralized call:
   }
 
-  private parseColor(color: string): number {
-    if (color.startsWith('#')) {
-      return parseInt(color.slice(1), 16);
+  private parseColor(color: string | number | null | undefined): number {
+    if (typeof color === 'number' && Number.isFinite(color)) {
+      return (color as number) & 0xffffff;
     }
-    if (color.startsWith('rgba') || color.startsWith('rgb')) {
+
+    if (typeof color !== 'string') {
+      return 0xffffff;
+    }
+
+    const normalized = color.trim();
+    if (!normalized) {
+      return 0xffffff;
+    }
+
+    if (normalized.startsWith('#')) {
+      const hex = normalized.slice(1);
+      if (hex.length === 3) {
+        const expanded = hex.split('').map((ch) => ch + ch).join('');
+        return parseInt(expanded, 16);
+      }
+      const parsed = parseInt(hex, 16);
+      return Number.isFinite(parsed) ? parsed : 0xffffff;
+    }
+    if (normalized.startsWith('rgba') || normalized.startsWith('rgb')) {
         // Simple extraction for common rgba(r,g,b,a)
-        const matches = color.match(/\d+/g);
+        const matches = normalized.match(/\d+/g);
         if (matches && matches.length >= 3) {
             return (parseInt(matches[0]) << 16) + (parseInt(matches[1]) << 8) + parseInt(matches[2]);
         }
     }
     const named: any = { white: 0xffffff, black: 0x000000, red: 0xff0000, green: 0x00ff00, blue: 0x0000ff, yellow: 0xffff00, orange: 0xffaa00 };
-    return named[color.toLowerCase()] || 0xffffff;
+    return named[normalized.toLowerCase()] || 0xffffff;
   }
 
   private mixColor(a: number, b: number, t: number): number {

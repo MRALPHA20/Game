@@ -15,8 +15,10 @@ import kotlin.math.*
 class Audio(private val context: Context) {
 
     var enabled = true
-    var volume = 0.7f
-    var musicVolume = 0.5f
+    var volume: Float = 0.7f
+        set(value) { field = value.coerceIn(0f, 1f) }
+    var musicVolume: Float = 0.5f
+        set(value) { field = value.coerceIn(0f, 1f) }
 
     private val sampleRate = 44100
     private val attrs = AudioAttributes.Builder()
@@ -32,9 +34,6 @@ class Audio(private val context: Context) {
     fun init() { /* AudioTrack is created on demand */ }
 
     fun resume() { }
-
-    fun setVolume(v: Float) { volume = v.coerceIn(0f, 1f) }
-    fun setMusicVolume(v: Float) { musicVolume = v.coerceIn(0f, 1f) }
 
     fun play(name: String) {
         if (!enabled) return

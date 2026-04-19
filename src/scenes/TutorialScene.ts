@@ -257,8 +257,26 @@ export default class TutorialScene {
 
   _draw(r: Renderer) {
     r.drawFightBackground('dojo', 0);
-    r.drawSkeleton(this.player.skeleton, r.W/2 + this.player.x*r.scale, r.groundY, this.player.facing, (this.player as any).color);
-    r.drawSkeleton(this.dummy.skeleton, r.W/2 + this.dummy.x*r.scale, r.groundY, this.dummy.facing, (this.dummy as any).color);
+    r.drawSkeleton(
+      this.player.skeleton,
+      r.W / 2 + this.player.x * r.scale,
+      r.groundY,
+      this.player.facing,
+      this.player._skeleton.color,
+      this.player._skeleton.weaponGlow,
+      this.player._skeleton.bodyScale,
+      this.player._skeleton.features || {},
+    );
+    r.drawSkeleton(
+      this.dummy.skeleton,
+      r.W / 2 + this.dummy.x * r.scale,
+      r.groundY,
+      this.dummy.facing,
+      this.dummy._skeleton.color,
+      this.dummy._skeleton.weaponGlow,
+      this.dummy._skeleton.bodyScale,
+      this.dummy._skeleton.features || {},
+    );
     
     // UI Task
     if (!dialogue.isActive()) {

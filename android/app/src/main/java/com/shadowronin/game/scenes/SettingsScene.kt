@@ -54,7 +54,7 @@ class SettingsScene(private val game: Game) : Scene {
         if (draggingSlider == "audio") {
             val dx = input.dragDeltaX
             audioVolume = (audioVolume + dx / sliderW).coerceIn(0f, 1f)
-            game.audio.setVolume(audioVolume)
+            game.audio.volume = audioVolume
             if (input.getTapInRegion(0f, 0f, W, H) == null && kotlin.math.abs(dx) < 0.1f) {
                 draggingSlider = null
                 saveSettings()
@@ -79,7 +79,7 @@ class SettingsScene(private val game: Game) : Scene {
         if (draggingSlider == "music") {
             val dx = input.dragDeltaX
             musicVolume = (musicVolume + dx / sliderW).coerceIn(0f, 1f)
-            game.audio.setMusicVolume(musicVolume)
+            game.audio.musicVolume = musicVolume
             if (input.getTapInRegion(0f, 0f, W, H) == null && kotlin.math.abs(dx) < 0.1f) {
                 draggingSlider = null
                 saveSettings()

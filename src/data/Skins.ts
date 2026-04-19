@@ -71,6 +71,57 @@ export const TIERS = {
 // features: visual descriptor object used by the renderer
 
 export const SKINS: Skin[] = [
+  {
+    id: 'archer',
+    name: 'Phantom Archer',
+    desc: 'Default archer.',
+    characterId: 'archer',
+    category: 'LEGEND',
+    tier: 'DEFAULT',
+    free: true,
+    cost: 0,
+    weaponType: 'bow',
+    stats: { maxHp: 100, attack: 10, defense: 5, speed: 150, critChance: 0.05, energyRegen: 8 },
+    specials: [],
+    features: { headType: 'hood', bodyType: 'slim', extras: [], weaponShape: 'bow', auraColor: '#1a5b3a', auraIntensity: 0.1, markings: '#2ecc71', eyeCount: 2, eyeShape: 'normal' },
+    color: '#0a1a10',
+    weaponGlow: '#00ff66',
+    bodyScale: 0.95
+  },
+  {
+    id: 'samurai',
+    name: 'Crimson Samurai',
+    desc: 'Default samurai.',
+    characterId: 'samurai',
+    category: 'LEGEND',
+    tier: 'DEFAULT',
+    free: true,
+    cost: 0,
+    weaponType: 'sword',
+    stats: { maxHp: 100, attack: 10, defense: 5, speed: 150, critChance: 0.05, energyRegen: 8 },
+    specials: [],
+    features: { headType: 'samurai', bodyType: 'armored', extras: [], weaponShape: 'katana', auraColor: '#800000', auraIntensity: 0.2, markings: '#ff3333', eyeCount: 2, eyeShape: 'slit' },
+    color: '#1a0505',
+    weaponGlow: '#ff0000',
+    bodyScale: 1.05
+  },
+  {
+    id: 'witch',
+    name: 'Storm Witch',
+    desc: 'Default witch.',
+    characterId: 'witch',
+    category: 'LEGEND',
+    tier: 'DEFAULT',
+    free: true,
+    cost: 0,
+    weaponType: 'staff',
+    stats: { maxHp: 100, attack: 10, defense: 5, speed: 150, critChance: 0.05, energyRegen: 8 },
+    specials: [],
+    features: { headType: 'hood', bodyType: 'robed', extras: [], weaponShape: 'staff', auraColor: '#2f004f', auraIntensity: 0.3, markings: '#9b59b6', eyeCount: 2, eyeShape: 'wide' },
+    color: '#1a002a',
+    weaponGlow: '#cc00ff',
+    bodyScale: 0.9
+  },
   // ═══════════════════════════════════════════
   // DEFAULT TIER — Free starter skins (6)
   // ═══════════════════════════════════════════

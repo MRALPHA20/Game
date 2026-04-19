@@ -1,0 +1,22 @@
+drawRect(x: number, y: number, w: number, h: number, color: string, alpha: number = 1, parent: PIXI.Container = this.uiContainer) {
+    const g = (parent === this.worldContainer && this.currentGraphics === this.uiGraphics) ? this.worldGraphics : this.currentGraphics!;
+    const c = this.parseColor(color);
+    g.fill({ color: c, alpha }
+---
+drawRect(x, y, w, h, bgColor);
+    if (borderColor) {
+        const g = this.uiGraphics;
+        g.stroke({ color: this.parseColor(borderColor), width: 1 }
+---
+drawRect(x, y, w * Math.max(0, Math.min(1, pct)), h, color);
+  }
+
+  drawImpactWave(x: number, y: number, progress: number, radius: number) {
+    const alpha = (1 - progress) * 0.5;
+    const s = this.getSprite(this.shapeTextures.ring, this.worldContainer);
+    s.tint = 0xffffff;
+    s.alpha = alpha;
+    s.anchor.set(0.5);
+    s.position.set(x, y);
+    s.width = s.height = radius * progress * 2;
+  }

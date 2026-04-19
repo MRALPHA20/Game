@@ -32,9 +32,7 @@ class IAP(private val activity: Activity) {
                     }
                 }
             }
-            .enablePendingPurchases(
-                PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()
-            )
+            .enablePendingPurchases()
             .build()
 
         billingClient?.startConnection(object : BillingClientStateListener {
